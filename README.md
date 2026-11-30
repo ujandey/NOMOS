@@ -1,5 +1,7 @@
 # NOMOS 3.1
 
+**[Live demo](https://ujandey.github.io/NOMOS-1/)** · **[Walkthrough video](https://youtu.be/example-nomos-walkthrough)**
+
 NOMOS is a geometric computer for AI calibration. It opens with a fraud deployment mission and a map of evaluated model thresholds. Drag the operating point and quality boundaries, change the target fraud prevalence, verify the connected geometric readings, and export the decision.
 
 NOMOS separates a measured estimate from a statistical verdict. A configuration is **robustly feasible** only when every classification limit holds at the worst case of 95% simultaneous confidence ranges (Clopper–Pearson with Bonferroni adjustment). An estimate that merely clears a limit is reported as *passes on estimate only*. In the bundled demo, Balanced / 0.45 estimates 55.32% precision against a 55% limit, but its plausible range reaches down to 48.79%, so no configuration is robustly feasible. See [statistical integrity](docs/NOMOS_V3_1_INTEGRITY.md).
@@ -41,6 +43,22 @@ The offline mission compiler works after installation without an external accoun
 
 The paid endpoint is rate limited, and it stays off when the server listens beyond loopback unless `NOMOS_LLM_ALLOW_REMOTE=1` is set. The limits control cost; they are not authentication. For a **public demo**, deploy `npm run build:static` to a static host. That bundle cannot call the endpoint (`npm run check:static` verifies this), and `public/_headers` supplies the security headers. Alternatively, set `NOMOS_PUBLIC_DEMO=1` on the Node server.
 
+## How Kiro changed the build
+
+The `.kiro/` directory at the root of this repository contains the specs, steering and hooks that were active during development.
+
+Kiro drove the build phase by phase against `.kiro/specs/tasks.md`. One concrete change it caught: `vitest.config.ts` originally included only `src/**/*.test.ts`. When the server module grew its own test file (`server/mission.test.mjs`), Kiro noticed it was silently excluded — the test existed on disk but never ran. It updated the include glob to:
+
+```ts
+// vitest.config.ts — before
+defineConfig({ test: { include: ['src/**/*.test.ts'] } })
+
+// vitest.config.ts — after
+defineConfig({ test: { include: ['src/**/*.test.ts', 'server/**/*.test.ts'] } })
+```
+
+Without that change the server grammar tests would have passed `npm run check` by never executing. The steering rule requiring `npm run check` to pass before closing a task was what made Kiro look for the gap rather than accept the green output at face value.
+
 ## Documentation
 
 - [Statistical integrity, fixes and limitations](docs/NOMOS_V3_1_INTEGRITY.md)
@@ -49,3 +67,7 @@ The paid endpoint is rate limited, and it stays off when the server listens beyo
 - [Nomogram derivations](docs/NOMOGRAM_MATHEMATICS.md)
 - [V2 audit and migration plan](docs/NOMOS_V3_AUDIT.md)
 - [Verification report](docs/NOMOS_V3_TEST_REPORT.md)
+
+## License
+
+[MIT](LICENSE)
