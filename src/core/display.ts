@@ -1,6 +1,11 @@
 import type { Candidate } from './contracts';
 
 export const percent = (value: number | null, digits = 1) => value === null ? 'Unknown' : (100 * value).toFixed(digits) + '%';
+export function probability(value: number | null) {
+  if (value !== null && value > 0 && value < 0.00005) return (value * 100).toExponential(2) + '%';
+  if (value !== null && value < 1 && value > 0.99995) return '≈100%';
+  return percent(value, 2);
+}
 export function dollars(value: number | null) {
   if (value === null) return 'Unknown';
   if (value > 0 && value < 0.01) return '$' + value.toExponential(2);

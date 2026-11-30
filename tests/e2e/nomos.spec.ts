@@ -10,6 +10,9 @@ const expected = (prior: number) => prior * point.recall / (prior * point.recall
 const instrument = (page: Page, name: string) => page.getByRole('navigation', { name: 'Instruments' }).getByRole('button', { name, exact: true });
 const reading = async (page: Page, kind: string) => Number(await page.getByTestId(kind + '-geometry-value').getAttribute('data-value'));
 
+const destination = (page: Page, name: string) => page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name, exact: true });
+const importCsv = (page: Page) => page.getByRole('button', { name: 'Import CSV', exact: true }).click();
+
 async function edit(field: Locator, value: string) {
   await field.fill(value);
   await field.press('Enter');
@@ -36,31 +39,113 @@ async function drag(page: Page, marker: Locator, target: { x: number; y: number 
   await page.mouse.up();
 }
 
+test('Review connects threshold, marker, exact fraud rate and statistical verdict', async ({ page }) => {
+  await page.goto('/');
+  const verdict = page.getByRole('region', { name: 'Deployment verdict' });
+  const threshold = page.getByRole('combobox', { name: 'Choose a threshold' });
+  const ruler = page.getByRole('region', { name: 'Prevalence ruler' });
+  const preset10 = page.getByRole('button', { name: '10% fraud', exact: true });
+  const preset1 = page.getByRole('button', { name: '1% fraud', exact: true });
+  await expect(threshold).toHaveValue(point.id);
+  await expect(preset10).toHaveAttribute('aria-pressed', 'true');
+  await expect(verdict).toContainText('Passes on estimate only');
+  await expect(verdict.getByTestId('review-precision')).toHaveText('55.32%');
+  await expect(verdict).toContainText('Required minimum55%');
+  await expect(verdict).toContainText('Lower confidence bound48.79%');
+  const marker = ruler.getByRole('slider', { name: 'Expected fraud rate marker', exact: true });
+  await expect(ruler.getByRole('slider')).toHaveCount(1);
+  await expect(marker).toHaveAttribute('aria-valuenow', '0.1');
+  await expect(ruler.getByTestId('prevalence-geometry-value')).toHaveText('55.32%');
+  const crossing = ruler.getByTestId('intersection');
+  const startY = await crossing.getAttribute('cy');
+  const markerStartY = await marker.locator('.marker-ring').getAttribute('cy');
+
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Skip to workspace' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(threshold).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(threshold).toHaveValue('balanced-t50');
+  await expect(verdict).toContainText('Misses on estimate, could pass');
+  await page.keyboard.press('ArrowUp');
+  await expect(threshold).toHaveValue(point.id);
+  await page.keyboard.press('Tab');
+  await expect(preset10).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(preset1).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(preset1).toHaveAttribute('aria-pressed', 'true');
+  await expect(verdict).toContainText('Fails the mission');
+  await expect(verdict.getByTestId('review-precision')).toHaveText('10.12%');
+  await expect(verdict).toContainText('Upper confidence bound12.84%');
+  await expect(verdict).toContainText('misses the minimum of 55.00%');
+  await expect(ruler).toContainText('about 1 in 10 alerts would be real fraud');
+  await expect(ruler).toContainText('Recall stays at 98.29%, so about 98 in 100 actual fraud cases would be caught.');
+  await expect(crossing).not.toHaveAttribute('cy', startY!);
+  await expect(marker.locator('.marker-ring')).not.toHaveAttribute('cy', markerStartY!);
+  await expect(marker).toHaveAttribute('aria-valuenow', '0.01');
+  await expect(ruler.locator('.crossing-label')).toHaveText('10.12%');
+  expect(await reading(page, 'prevalence')).toBeCloseTo(expected(0.01), 12);
+
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Custom', exact: true })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  const custom = page.getByRole('spinbutton', { name: 'Custom expected fraud share' });
+  await expect(custom).toBeFocused();
+  await edit(custom, '2.5');
+  await expect(marker).toHaveAttribute('aria-valuenow', '0.025');
+  expect(await reading(page, 'prevalence')).toBeCloseTo(expected(0.025), 12);
+  await page.keyboard.press('Tab');
+  await expect(marker).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(custom).toHaveValue('2.6');
+  expect(await reading(page, 'prevalence')).toBeCloseTo(expected(0.026), 12);
+
+  await page.getByRole('button', { name: 'Compare thresholds', exact: true }).press('Enter');
+  await expect(page.getByRole('heading', { name: 'Compare thresholds', exact: true })).toBeFocused();
+  await expect(page.locator('[data-point="balanced-t45"]')).toHaveAttribute('aria-pressed', 'true');
+  await edit(page.getByRole('spinbutton', { name: 'Min expected precision' }), '20.5');
+  await page.locator('[data-point="balanced-t50"]').press('Enter');
+  await destination(page, 'Instrument Library').press('Enter');
+  await expect(page.locator('.view-heading:visible')).toContainText('Balanced · 0.50');
+  await page.getByRole('button', { name: 'See the evidence', exact: true }).press('Enter');
+  await expect(page.getByRole('dialog')).toContainText('2.60% target fraud rate');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'See the evidence', exact: true })).toBeFocused();
+  await destination(page, 'Review').press('Enter');
+  await expect(threshold).toHaveValue('balanced-t50');
+  await expect(custom).toHaveValue('2.6');
+  await expect(verdict).toContainText('Required minimum20.5%');
+});
+
 test('offline deployment journey, numerical evidence and reproducible downloads', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', message => { if (/Content Security Policy/i.test(message.text())) errors.push(message.text()); });
   await page.route('**/*', route => route.request().url().startsWith(base) ? route.continue() : route.abort());
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'The fraud deployment challenge' })).toBeVisible();
+  await destination(page, 'Compare').click();
+  await expect(page.getByRole('heading', { name: 'Compare thresholds' })).toBeVisible();
   // Audit regression: the 55.32% estimate against a 55% limit is not a statistical pass.
   await expect(page.getByTestId('robust-count')).toHaveText('0 / 27');
   await expect(page.getByTestId('estimate-count')).toHaveText('1 passes on estimate');
   await expect(page.getByRole('button', { name: 'Balanced · 0.45, passes on estimate only', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('confidence-summary')).toContainText('cannot rule out 48.79%');
   await expect(page.getByTestId('no-robust')).toBeVisible();
-  await instrument(page, 'Prevalence').click();
+  await destination(page, 'Review').click();
   expect(await reading(page, 'prevalence')).toBeCloseTo(expected(0.1), 12);
-  await page.getByRole('button', { name: '1% prevalence', exact: true }).click();
+  await page.getByRole('button', { name: '1% fraud', exact: true }).click();
   expect(await reading(page, 'prevalence')).toBeCloseTo(expected(0.01), 12);
+  await destination(page, 'Compare').click();
   await expect(page.getByTestId('estimate-count')).toHaveText('0 pass on estimate');
   await expect(page.getByText('No evaluated point meets every limit.')).toBeVisible();
-  await instrument(page, 'Operating map').click();
   await expect(page.getByRole('button', { name: 'Balanced · 0.45, fails the mission', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await edit(page.getByRole('spinbutton', { name: 'Min expected precision' }), '10');
   await expect(page.getByTestId('estimate-count')).toHaveText('1 passes on estimate');
   await expect(page.getByTestId('robust-count')).toHaveText('0 / 27');
-  await page.getByRole('button', { name: 'Evidence', exact: true }).click();
+  await page.getByRole('button', { name: 'See the evidence', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByText('Independent reference', { exact: true })).toHaveCount(3);
   await expect(dialog.getByText('Within tolerance', { exact: false })).toHaveCount(3);
@@ -70,10 +155,10 @@ test('offline deployment journey, numerical evidence and reproducible downloads'
   await expect(dialog).toContainText('Based on 293 fraud and 907 legitimate evaluation records');
   await expect(dialog).toContainText('Clopper–Pearson exact intervals at 97.5% each');
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: 'Evidence', exact: true })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'See the evidence', exact: true })).toBeFocused();
   await page.getByRole('button', { name: 'Export decision' }).click();
   const json = page.waitForEvent('download');
-  await dialog.getByRole('button', { name: 'Decision JSON' }).click();
+  await dialog.getByRole('button', { name: 'Download decision JSON' }).click();
   const record = JSON.parse(await readFile(await (await json).path(), 'utf8'));
   expect(record).not.toHaveProperty('feasible');
   expect(record).toMatchObject({ schemaVersion: '3.1', candidateId: point.id, threshold: point.threshold,
@@ -83,13 +168,14 @@ test('offline deployment journey, numerical evidence and reproducible downloads'
       expectedPrecision: expect.closeTo(expected(0.01), 12), requestsPerDay: 1e6, capacity: 'unknown',
     } });
   const yaml = page.waitForEvent('download');
-  await dialog.getByRole('button', { name: 'Configuration YAML' }).click();
+  await dialog.getByRole('button', { name: 'Download configuration YAML' }).click();
   expect(parse(await readFile(await (await yaml).path(), 'utf8'))).toEqual(record);
   expect(errors).toEqual([]);
 });
 
 test('map snaps to evaluated points and constraints respond to mouse and keyboard', async ({ page }) => {
   await page.goto('/');
+  await destination(page, 'Compare').click();
   const start = page.locator('[data-point="balanced-t45"]');
   const next = page.locator('[data-point="balanced-t50"]');
   const target = await coords(next);
@@ -98,11 +184,11 @@ test('map snaps to evaluated points and constraints respond to mouse and keyboar
   await next.focus();
   await page.keyboard.press('ArrowLeft');
   await expect(start).toHaveAttribute('aria-pressed', 'true');
-  const recall = page.getByRole('slider', { name: 'Recall boundary', exact: true });
+  const recall = page.getByRole('slider', { name: 'Minimum recall', exact: true });
   const recallStart = await coords(recall);
   await drag(page, recall, { x: recallStart.x, y: recallStart.y - 45 });
   expect(Number(await recall.getAttribute('aria-valuenow'))).toBeGreaterThan(97);
-  const precision = page.getByRole('slider', { name: 'Precision boundary', exact: true });
+  const precision = page.getByRole('slider', { name: 'Minimum expected precision', exact: true });
   await precision.focus();
   await page.keyboard.press('Shift+ArrowUp');
   await expect(precision).toHaveAttribute('aria-valuenow', '56');
@@ -118,9 +204,9 @@ test('map snaps to evaluated points and constraints respond to mouse and keyboar
   expect(await x()).toBeCloseTo(before, 6);
   await page.getByRole('button', { name: 'Restore default mission' }).click();
   await expect(page.getByTestId('selected-uncertainty')).toBeVisible();
-  await page.getByLabel('Passing only').check();
+  await page.getByLabel('Show passing settings only').check();
   await expect(page.locator('[data-point]')).toHaveCount(1);
-  await page.getByLabel('Passing only').uncheck();
+  await page.getByLabel('Show passing settings only').uncheck();
   await page.getByRole('button', { name: 'Show full map' }).click();
   await expect(page.locator('[data-point]')).toHaveCount(27);
   await page.getByText('Evaluated configurations', { exact: false }).click();
@@ -130,16 +216,19 @@ test('map snaps to evaluated points and constraints respond to mouse and keyboar
 
 test('linked budgets, F1 practice and Little’s Law preserve their input scope', async ({ page }) => {
   await page.goto('/');
+  await destination(page, 'Instrument Library').click();
   await instrument(page, 'Economics').click();
   expect(await reading(page, 'cost')).toBeCloseTo(3000, 8);
   await edit(page.getByRole('spinbutton', { name: 'Requests per day' }), '2000000');
   expect(await reading(page, 'cost')).toBeCloseTo(6000, 8);
+  await destination(page, 'Compare').click();
   await expect(page.getByTestId('estimate-count')).toHaveText('0 pass on estimate');
+  await destination(page, 'Instrument Library').click();
   await instrument(page, 'F1 alignment').click();
   expect(await reading(page, 'f1')).toBeCloseTo(2 * expected(0.1) * point.recall / (expected(0.1) + point.recall), 12);
   await page.getByRole('button', { name: 'Use practice inputs' }).click();
-  const marker = page.getByRole('slider', { name: 'PRECISION marker', exact: true });
-  await page.locator('.alignment-paper').filter({ has: page.getByTestId('f1-geometry-value') }).evaluate(node => { node.style.zoom = '1.15'; });
+  const marker = page.getByRole('slider', { name: 'Precision input marker', exact: true });
+  await page.locator('.library-instrument:visible .alignment-paper').evaluate(node => { node.style.zoom = '1.15'; });
   const target = await coords(marker, 45 + 208 * (1 / 0.72 - 1));
   await drag(page, marker, { x: target.endX, y: target.endY });
   const p = Number(await marker.getAttribute('aria-valuenow'));
@@ -159,18 +248,19 @@ test('linked budgets, F1 practice and Little’s Law preserve their input scope'
 
 test('compiler previews, rejects unrecognized limits and explains missing throughput', async ({ page }) => {
   await page.goto('/');
+  await destination(page, 'Compare').click();
   await page.getByText('Mission compiler', { exact: true }).click();
   await page.getByRole('button', { name: 'Use example' }).click();
   await page.getByRole('button', { name: 'Preview changes' }).click();
   await expect(page.getByText('Offline parser proposal')).toBeVisible();
   await expect(page.getByText(/interpreted as P95/)).toBeVisible();
   await expect(page.getByRole('spinbutton', { name: 'Min expected precision' })).toHaveValue('55');
-  await page.getByRole('button', { name: 'Apply mission' }).click();
+  await page.getByRole('button', { name: 'Apply proposed mission changes' }).click();
   await expect(page.getByRole('spinbutton', { name: 'Min expected precision' })).toHaveValue('80');
   await page.getByLabel('Describe your requirements').fill('Recall at least 95%, max GPU utilization 50%');
   await page.getByRole('button', { name: 'Preview changes' }).click();
   await expect(page.getByRole('alert')).toContainText('gpu utilization');
-  await expect(page.getByRole('button', { name: 'Apply mission' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Apply proposed mission changes' })).toHaveCount(0);
   await page.getByText('Additional constraints', { exact: true }).click();
   await page.getByRole('button', { name: 'Require measured throughput' }).click();
   await expect(page.getByText('Required evidence unavailable')).toBeVisible();
@@ -183,8 +273,13 @@ test('mobile touch, geometry and keyboard work at responsive scale', async ({ br
   try {
     const page = await context.newPage();
     await page.goto(base);
-    await instrument(page, 'Prevalence').tap();
-    const marker = page.getByRole('slider', { name: 'FRAUD PREVALENCE marker', exact: true });
+    await page.getByRole('button', { name: '1% fraud', exact: true }).tap();
+    await expect(page.getByTestId('prevalence-geometry-value')).toHaveText('10.12%');
+    await page.getByRole('button', { name: '10% fraud', exact: true }).tap();
+    await page.getByRole('button', { name: 'Custom', exact: true }).tap();
+    const custom = page.getByRole('spinbutton', { name: 'Custom expected fraud share' });
+    await expect(custom).toHaveValue('10');
+    const marker = page.getByRole('slider', { name: 'Expected fraud rate marker', exact: true });
     const geometry = await coords(marker, 181);
     const session = await context.newCDPSession(page);
     await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: geometry.x, y: geometry.y }] });
@@ -193,12 +288,14 @@ test('mobile touch, geometry and keyboard work at responsive scale', async ({ br
     const prior = Number(await marker.getAttribute('aria-valuenow'));
     expect(prior).toBeLessThan(0.05);
     expect(await reading(page, 'prevalence')).toBeCloseTo(expected(prior), 12);
+    expect(Number(await custom.inputValue())).toBeCloseTo(prior * 100, 9);
     await marker.focus();
     await page.keyboard.press('Home');
     await expect(page.getByTestId('prevalence-geometry-value')).toHaveText('0.00%');
     await expect(page.getByText('Exact probability boundary.', { exact: false })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-    await instrument(page, 'Operating map').tap();
+    await destination(page, 'Compare').tap();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     const start = page.locator('[data-point="balanced-t45"]');
     const next = page.locator('[data-point="balanced-t50"]');
     const a = await coords(start), b = await coords(next);
@@ -213,28 +310,51 @@ test('mobile touch, geometry and keyboard work at responsive scale', async ({ br
   }
 });
 
-test('desktop and tablet snapshots, mobile layout and accessibility', async ({ page }) => {
-  for (const viewport of [{ width: 1440, height: 900 }, { width: 820, height: 960 }, { width: 320, height: 740 }, { width: 390, height: 844 }]) {
+test('Review, Compare and Library snapshots, responsive layout and accessibility', async ({ page }) => {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 820, height: 960 }, { width: 641, height: 844 }, { width: 320, height: 740 }, { width: 390, height: 844 }]) {
     await page.setViewportSize(viewport);
     await page.goto('/');
     await page.evaluate(() => document.fonts.ready);
-    await expect(page.getByRole('heading', { name: 'The fraud deployment challenge' })).toBeInViewport();
+    const review = page.getByTestId('review-view');
+    await expect(review).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+    if (viewport.width === 1440 && process.platform === 'win32') await expect(review).toHaveScreenshot('review-first-run.png', { maxDiffPixelRatio: 0.015 });
+    await destination(page, 'Compare').click();
+    await expect(page.getByRole('heading', { name: 'Compare thresholds' })).toBeInViewport();
     await expect(page.getByRole('heading', { name: 'Operating map' })).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
     // Pixel baselines are recorded on Windows; font rasterization differs on other platforms.
     if (viewport.width === 1440 && process.platform === 'win32') await expect(page.locator('.drafting')).toHaveScreenshot('operating-map.png', { maxDiffPixelRatio: 0.015 });
-    await page.screenshot({ path: test.info().outputPath(`map-${viewport.width}.png`), fullPage: viewport.width === 390 });
+    await destination(page, 'Instrument Library').click();
+    await expect(page.getByRole('heading', { name: 'F1 alignment' })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+    if (viewport.width === 1440 && process.platform === 'win32') await expect(page.locator('.library-workspace'))
+      .toHaveScreenshot('instrument-library.png', { maxDiffPixelRatio: 0.015 });
+    if (viewport.width === 320) {
+      await page.getByRole('button', { name: 'See the evidence', exact: true }).click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      expect(await page.getByRole('dialog').evaluate(node => node.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+      await page.keyboard.press('Escape');
+    }
   }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/');
+  await page.evaluate(() => document.fonts.ready);
   const checks = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
   expect(checks.violations).toEqual([]);
-  await instrument(page, 'Prevalence').click();
-  const prevalence = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
-  expect(prevalence.violations).toEqual([]);
-  if (process.platform === 'win32') await expect(page.locator('.alignment-paper').filter({ has: page.getByTestId('prevalence-geometry-value') }))
+  if (process.platform === 'win32') await expect(page.locator('.review-ruler .alignment-paper'))
     .toHaveScreenshot('log-odds-alignment.png', { maxDiffPixelRatio: 0.015 });
+  await destination(page, 'Compare').click();
   await page.getByText('Estimate, range and worst case').click();
   const rail = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
   expect(rail.violations).toEqual([]);
+  await destination(page, 'Instrument Library').click();
+  await page.getByRole('button', { name: 'Use practice inputs' }).click();
+  const library = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+  expect(library.violations).toEqual([]);
+  await page.getByRole('button', { name: 'See the evidence', exact: true }).click();
+  const evidence = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+  expect(evidence.violations).toEqual([]);
 });
 
 for (const variant of ['empty', 'missing'] as const) {
@@ -247,9 +367,13 @@ for (const variant of ['empty', 'missing'] as const) {
       await route.fulfill({ response: original, body: source });
     });
     await page.goto('/');
+    const verdict = page.getByRole('region', { name: 'Deployment verdict' });
+    await expect(verdict).toContainText('Evidence unavailable');
+    await expect(verdict).toContainText(variant === 'empty' ? 'No evaluated thresholds' : 'no evidence for P95 latency');
+    await destination(page, 'Compare').click();
     await expect(page.getByTestId('robust-count')).toHaveText(variant === 'empty' ? '0 / 0' : '0 / 27');
     await expect(page.getByTestId('estimate-count')).toHaveText('0 pass on estimate');
-    const evidence = page.getByRole('button', { name: 'Evidence', exact: true });
+    const evidence = page.getByRole('button', { name: 'See the evidence', exact: true });
     if (variant === 'empty') await expect(evidence).toBeDisabled();
     else await expect(evidence).toBeEnabled();
   });
@@ -271,7 +395,7 @@ test('imports a local CSV, never uploads it, and refuses to invent missing evide
   const posts: string[] = [];
   page.on('request', request => { if (request.method() !== 'GET') posts.push(request.url()); });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Import CSV' }).click();
+  await importCsv(page);
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('Nothing is uploaded');
   await dialog.locator('input[type=file]').setInputFiles({ name: 'scores.csv', mimeType: 'text/csv', buffer: scoredCsv() });
@@ -283,19 +407,26 @@ test('imports a local CSV, never uploads it, and refuses to invent missing evide
   await expect(dialog).toContainText('2,000 rows · 400 fraud · 1,600 legitimate');
   await expect(dialog.getByRole('checkbox')).toBeChecked();
   await dialog.getByRole('button', { name: 'Evaluate and load 38 configurations' }).click();
-  await expect(page.getByRole('heading', { name: 'Your evaluation data' })).toBeVisible();
+  await expect(page.getByTestId('review-sample')).toContainText('Evaluation sample: 20%');
+  await expect(page.getByRole('region', { name: 'Deployment verdict' })).toContainText('Robustly feasible');
+  for (const preset of ['10% fraud', '1% fraud']) {
+    await expect(page.getByRole('button', { name: preset, exact: true })).toHaveAttribute('aria-pressed', 'false');
+  }
+  await destination(page, 'Compare').click();
+  await expect(page.getByRole('heading', { name: 'Compare thresholds' })).toBeVisible();
   await expect(page.getByTestId('prevalence-source')).toHaveText('Sample 20.00% · no target set');
   await expect(page.getByTestId('robust-count')).not.toHaveText('0 / 38');
   await expect(page.locator('.point-strip')).toContainText('Robustly feasible');
   await expect(page.getByRole('spinbutton', { name: 'Max p95 latency' })).toHaveCount(0);
+  await destination(page, 'Instrument Library').click();
   await instrument(page, 'Economics').click();
   await expect(page.getByTestId('cost-geometry-value')).toHaveText('Unknown');
-  await page.getByRole('button', { name: 'Evidence', exact: true }).click();
+  await page.getByRole('button', { name: 'See the evidence', exact: true }).click();
   await expect(page.getByRole('dialog')).toContainText('Imported in this browser · not uploaded');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Export decision' }).click();
   const json = page.waitForEvent('download');
-  await page.getByRole('dialog').getByRole('button', { name: 'Decision JSON' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Download decision JSON' }).click();
   const record = JSON.parse(await readFile(await (await json).path(), 'utf8'));
   expect(record).not.toHaveProperty('deployment');
   expect(record).toMatchObject({ datasetOrigin: 'browser-import', robustlyFeasible: true,
@@ -305,18 +436,24 @@ test('imports a local CSV, never uploads it, and refuses to invent missing evide
   expect(record.mission).not.toHaveProperty('maxP95LatencyMs');
   expect(posts).toEqual([]);
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Demo data' }).click();
-  await expect(page.getByRole('heading', { name: 'The fraud deployment challenge' })).toBeVisible();
-  await expect(page.getByTestId('estimate-count')).toHaveText('1 passes on estimate');
+  await destination(page, 'Review').click();
+  await page.getByRole('button', { name: '1% fraud', exact: true }).click();
+  await expect(page.getByTestId('review-sample')).toHaveCount(0);
+  await expect(page.locator('.review-explanation')).toContainText('At 1% expected fraud');
+  await page.getByRole('button', { name: 'Restore demo data' }).click();
+  await expect(page.getByTestId('review-precision')).toHaveText('55.32%');
 });
 
 test('kept limits without evidence are unknown, never satisfied', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Import CSV' }).click();
+  await importCsv(page);
   const dialog = page.getByRole('dialog');
   await dialog.locator('input[type=file]').setInputFiles({ name: 'scores.csv', mimeType: 'text/csv', buffer: scoredCsv() });
   await dialog.getByRole('checkbox').uncheck();
   await dialog.getByRole('button', { name: /Evaluate and load/ }).click();
+  await page.getByRole('combobox', { name: 'Choose a threshold' }).selectOption('sharp-t50');
+  await expect(page.getByTestId('review-explain')).toContainText('no evidence for P95 latency');
+  await destination(page, 'Compare').click();
   await expect(page.getByTestId('robust-count')).toHaveText('0 / 38');
   await expect(page.getByTestId('estimate-count')).toHaveText('0 pass on estimate');
   await page.locator('[data-point="sharp-t50"]').press('Enter');
@@ -326,7 +463,7 @@ test('kept limits without evidence are unknown, never satisfied', async ({ page 
 
 test('import validation explains delimiters, invalid values and one-class files', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Import CSV' }).click();
+  await importCsv(page);
   const dialog = page.getByRole('dialog');
   const load = (text: string) => dialog.locator('input[type=file]').setInputFiles({ name: 'bad.csv', mimeType: 'text/csv', buffer: Buffer.from(text) });
   const evaluate = dialog.getByRole('button', { name: /Evaluate and load/ });
@@ -347,20 +484,22 @@ test('import validation explains delimiters, invalid values and one-class files'
 
 test('audit regressions: request steps, compiler phrasing and seconds', async ({ page }) => {
   await page.goto('/');
+  await destination(page, 'Instrument Library').click();
   await instrument(page, 'Economics').click();
   await edit(page.getByRole('spinbutton', { name: 'Requests per day' }), '2');
-  const marker = page.getByRole('slider', { name: 'REQUESTS / DAY marker', exact: true });
+  const marker = page.getByRole('slider', { name: 'Requests per day marker', exact: true });
   await marker.focus();
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('ArrowUp');
   await expect(marker).toHaveAttribute('aria-valuenow', '4');
   await page.keyboard.press('ArrowDown');
   await expect(marker).toHaveAttribute('aria-valuenow', '3');
+  await destination(page, 'Compare').click();
   await page.getByText('Mission compiler', { exact: true }).click();
   await page.getByLabel('Describe your requirements').fill('Catch 95% of fraud, daily budget under $3,000 per day and latency under 0.05 s.');
   await page.getByRole('button', { name: 'Preview changes' }).click();
   await expect(page.getByText(/Seconds were converted to 50 ms/)).toBeVisible();
-  await page.getByRole('button', { name: 'Apply mission' }).click();
+  await page.getByRole('button', { name: 'Apply proposed mission changes' }).click();
   await expect(page.getByRole('spinbutton', { name: 'Max p95 latency' })).toHaveValue('50');
   await expect(page.getByRole('spinbutton', { name: 'Max daily cost' })).toHaveValue('3000');
 });

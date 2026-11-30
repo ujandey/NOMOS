@@ -1,9 +1,10 @@
-import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Activity, Crosshair, Download, FileCheck2, FileUp, Layers3, Maximize, Minimize, RotateCcw, Ruler } from 'lucide-react';
 import { DEFAULT_UNCERTAINTY, RANKING, type Manifest, type Mission, type Ranking, type UncertaintySettings } from './core/contracts';
 import { DAILY_REQUESTS } from './core/deployment';
 import { DEPLOYMENT_MISSION, evaluateEnvelope, resolvePrevalence, resolveSelection, STATUS_TEXT } from './core/envelope';
 import { candidateLabel, dollars, percent } from './core/display';
+import { explainStatus } from './core/explain';
 import { Drawer } from './components/Drawer';
 import { Envelope } from './components/Envelope';
 import { Evidence } from './components/Evidence';
@@ -11,13 +12,19 @@ import { ImportDialog } from './components/ImportDialog';
 import { StatusBadge } from './components/Confidence';
 import { importedMission } from './core/importMission';
 import { InstrumentPanel, type Plate } from './components/InstrumentPanel';
-import { MissionBrief, MissionPanel } from './components/MissionPanel';
+import { MissionPanel } from './components/MissionPanel';
+import { ReviewView } from './components/ReviewView';
 
-const views = [
-  ['map', 'Operating map', Crosshair], ['prevalence', 'Prevalence', Activity], ['f1', 'F1 alignment', Ruler],
-  ['cost', 'Economics', Layers3], ['capacity', 'Throughput', Activity],
+const instruments = [
+  ['f1', 'F1 alignment', 'Precision and recall', Ruler],
+  ['cost', 'Economics', 'Volume and unit price', Layers3],
+  ['capacity', 'Throughput', 'Arrival rate and time', Activity],
 ] as const;
-type View = typeof views[number][0];
+const destinations = [
+  ['review', 'Review'], ['compare', 'Compare'], ['library', 'Instrument Library'],
+] as const;
+type Destination = typeof destinations[number][0];
+type LibraryPlate = typeof instruments[number][0];
 const pocketQuery = '(max-width: 640px)';
 function subscribe(listener: () => void) {
   const query = window.matchMedia(pocketQuery);
@@ -42,8 +49,10 @@ export function App({ manifest: bundled }: { manifest: Manifest }) {
     const initial = evaluateEnvelope(candidates, DEPLOYMENT_MISSION, 'min_fpr');
     return candidates.some(c => c.id === DEMO_OPEN_ID) ? DEMO_OPEN_ID : initial.recommendedId;
   });
-  const [view, setView] = useState<View>('map');
+  const [destination, setDestination] = useState<Destination>('review');
+  const [plate, setPlate] = useState<LibraryPlate>('f1');
   const [zoom, setZoom] = useState(true);
+  const moveFocus = useRef(false);
   const [drawer, setDrawer] = useState<'evidence' | 'export' | 'import' | null>(null);
   const [feedback, setFeedback] = useState<{ key: string; text: string; error?: boolean }>();
   const exportCache = useRef<{ key: string; record: ReturnType<typeof import('./core/export').exportDecision> } | null>(null);
@@ -56,15 +65,34 @@ export function App({ manifest: bundled }: { manifest: Manifest }) {
   const status = selected ? envelope.statuses.get(selected.id) ?? 'unknown' : null;
   const setLimit = useCallback((key: keyof Mission, value: number) => setMission(m => m[key] === value ? m : { ...m, [key]: value }), []);
   const selectPoint = useCallback((id: string) => select(id), []);
+  const setPrior = (value: number) => setLimit('targetPrevalence', value);
   const decisionKey = JSON.stringify([manifest.evaluationSha256, selected?.id, mission, requests, ranking, uncertainty]);
-  const passes = selected ? envelope.feasibleIds.has(selected.id) : false;
+
+  useLayoutEffect(() => {
+    if (!moveFocus.current) return;
+    moveFocus.current = false;
+    window.scrollTo(0, 0);
+    document.getElementById(destination + '-title')?.focus({ preventScroll: true });
+  }, [destination]);
+
+  function navigate(next: Destination) {
+    if (next === destination) return;
+    moveFocus.current = true;
+    setDestination(next);
+  }
+
+  function renderInstrument(kind: Plate) {
+    return <InstrumentPanel kind={kind} candidate={selected} prior={prior}
+      setPrior={setPrior} requests={requests} setRequests={setRequests} pocket={pocket}
+      onEvidence={() => setDrawer('evidence')} />;
+  }
 
   function load(next: Manifest, nextMission: Mission) {
     setManifest(next);
     setMission(nextMission);
     setDefaultMission(nextMission);
     setZoom(next.origin !== 'browser-import');
-    setView('map');
+    if (destination === 'library') navigate('compare');
     select(evaluateEnvelope(next.candidates, nextMission, ranking, requests, uncertainty).recommendedId);
     exportCache.current = null;
   }
@@ -88,65 +116,70 @@ export function App({ manifest: bundled }: { manifest: Manifest }) {
     <a className="skip-link" href="#main">Skip to workspace</a>
     <header className="topbar">
       <div className="top-inner">
-        <div className="brand"><span className="brand-mark"><Crosshair size={22} /></span><span>NOMOS <small>3.0</small></span></div>
-        <span className="brand-caption">Geometric computer for AI calibration</span>
+        <div className="brand"><span className="brand-mark"><Crosshair size={21} aria-hidden="true" /></span><span>NOMOS<small>3.1</small></span></div>
+        <nav className="destination-nav" aria-label="Workspace">
+          {destinations.map(([id, label]) => <button key={id} aria-current={destination === id ? 'page' : undefined}
+            onClick={() => navigate(id)}>{label}</button>)}
+        </nav>
         <div className="top-actions">
           {imported
-            ? <button className="button header-evidence data-action" title="Restore demo data" onClick={() => load(bundled, DEPLOYMENT_MISSION)}><RotateCcw size={17} aria-hidden="true" /><span className="action-text">Demo data</span></button>
-            : <button className="button header-evidence data-action" title="Import CSV" onClick={() => setDrawer('import')}><FileUp size={17} aria-hidden="true" /><span className="action-text">Import CSV</span></button>}
-          <button className="button header-evidence" disabled={!selected} onClick={() => setDrawer('evidence')}><FileCheck2 size={17} /> Evidence</button>
-          <button className="button primary" disabled={!selected} onClick={() => setDrawer('export')}><Download size={17} /> Export decision</button>
+            ? <button className="button header-evidence" title="Restore demo data" onClick={() => load(bundled, DEPLOYMENT_MISSION)}><RotateCcw size={17} aria-hidden="true" />Restore demo data</button>
+            : <button className="button header-evidence" onClick={() => setDrawer('import')}><FileUp size={17} aria-hidden="true" />Import CSV</button>}
         </div>
       </div>
     </header>
     <main id="main" className="workspace" tabIndex={-1}>
-      <div className="workspace-meta"><div><span className="signal" /><span className="desktop-meta">Calibration workspace</span>
-        <span className="mobile-meta">{envelope.robustIds.size} robust · {envelope.feasibleIds.size} on estimate / {candidates.length}</span></div>
-        <span>{imported ? 'Imported locally' : 'Synthetic evaluation'} · {manifest.sampleCount.toLocaleString('en-US')} records</span></div>
-      <div className="workbench">
-        <MissionBrief manifest={manifest} status={status} precisionEstimate={values?.precision ?? null}
-          precisionLower={selected ? (envelope.checks.get(selected.id)?.find(c => c.key === 'minPrecision')?.pessimistic ?? null) : null}
-          precisionLimit={mission.minPrecision} />
-        <section className="instrument" aria-labelledby="instrument-title">
-          <nav className="instrument-nav" aria-label="Instruments">
-            {views.map(([id, label, Icon]) => <button key={id} aria-pressed={view === id} onClick={() => setView(id)}><Icon size={17} />{label}</button>)}
-          </nav>
-          <div className="instrument-heading">
-            <div><h1 id="instrument-title">{views.find(([id]) => id === view)?.[1]}</h1>
-              <p>{view === 'map' ? 'Drag the operating point to test evaluated settings.' : {
-                prevalence: 'See how rarer fraud changes which alerts are correct.',
-                f1: 'Balance expected precision with evaluated recall.',
-                cost: 'Change daily requests to test the inference budget.',
-                capacity: 'Read average requests in the system from long-run rates.',
-              }[view]}</p></div>
-            {view === 'map' && <button className="button quiet" aria-pressed={zoom} onClick={() => setZoom(!zoom)}>{zoom ? <Minimize size={16} /> : <Maximize size={16} />}{zoom ? 'Show full map' : 'Zoom to high recall'}</button>}
+      <div hidden={destination !== 'review'}>
+        <ReviewView
+          candidates={candidates}
+          selected={selected}
+          select={selectPoint}
+          mission={mission}
+          setPrior={setPrior}
+          envelope={envelope}
+          ruler={renderInstrument('prevalence')}
+          source={(imported ? manifest.source?.fileName ?? 'Imported evaluation' : 'Synthetic evaluation') +
+            ' · ' + manifest.sampleCount.toLocaleString('en-US') + ' records'}
+          openCompare={() => navigate('compare')}
+          openEvidence={() => setDrawer('evidence')}
+        />
+      </div>
+      <div hidden={destination !== 'compare'} className="compare-workspace">
+        <header className="view-heading">
+          <div><p className="view-context">{candidates.length} evaluated thresholds</p>
+            <h1 id="compare-title" tabIndex={-1}>Compare thresholds</h1><p className="view-intro">See which settings meet your limits. Select a point on the map or choose a setting from the list to find out why.</p></div>
+          <button className="button quiet" disabled={!selected} onClick={() => setDrawer('evidence')}>
+            <FileCheck2 size={16} aria-hidden="true" />See the evidence
+          </button>
+        </header>
+        <section className="comparison-plate" aria-labelledby="operating-map-title">
+          <div className="map-heading">
+            <h2 id="operating-map-title">Operating map</h2>
+            <button className="button quiet" aria-pressed={zoom} onClick={() => setZoom(!zoom)}>{zoom
+              ? <Minimize size={16} aria-hidden="true" /> : <Maximize size={16} aria-hidden="true" />}
+              {zoom ? 'Show full map' : 'Zoom to high recall'}</button>
           </div>
-          <div hidden={view !== 'map'}>
-            <div className="map-tools"><span>{prevalence.source === 'target' ? 'Target fraud prevalence' : 'Prevalence'}</span>
-              <div className="segmented">
-                {[0.1, 0.01].map(p => <button key={p} aria-pressed={prevalence.source === 'target' && prior === p} onClick={() => setLimit('targetPrevalence', p)}>{percent(p, 0)}</button>)}
-              </div>
-              {prevalence.source === 'sample'
-                ? <strong data-testid="prevalence-source">Sample {percent(prevalence.value, 2)} · no target set</strong>
-                : prior !== 0.1 && prior !== 0.01 && <strong>{percent(prior, 2)}</strong>}
-              <button className="text-link" onClick={() => setView('prevalence')}>Open prevalence scale</button>
+          <dl className="point-strip" aria-label="Current evaluated operating point">
+            <div><dt>Selected threshold</dt><dd>{selected ? candidateLabel(selected) : 'Unavailable'}</dd></div>
+            <div><dt>Expected precision</dt><dd data-testid="selected-precision">{percent(values?.precision ?? null, 2)}</dd></div>
+            <div><dt>Recall</dt><dd>{percent(values?.recall ?? null, 2)}</dd></div>
+            <div><dt>False-positive rate</dt><dd>{percent(values?.falsePositiveRate ?? null, 2)}</dd></div>
+            <div className="point-verdict"><dt className="sr-only">Verdict</dt><dd><StatusBadge status={status ?? 'unknown'} /></dd></div>
+          </dl>
+          <div className="map-tools"><span>{prevalence.source === 'target' ? 'Target fraud rate' : 'Fraud rate'}</span>
+            <div className="segmented" role="group" aria-label="Target fraud rate">
+              {[0.1, 0.01].map(p => <button key={p} aria-pressed={prevalence.source === 'target' && prior === p} onClick={() => setPrior(p)}>{percent(p, 0)} fraud</button>)}
             </div>
-            <Envelope candidates={candidates} selected={selected} mission={mission} envelope={envelope}
-              select={selectPoint} setLimit={setLimit} zoom={zoom} pocket={pocket} prior={prevalence.value} />
+            {prevalence.source === 'sample'
+              ? <strong data-testid="prevalence-source">Sample {percent(prevalence.value, 2)} · no target set</strong>
+              : prior !== 0.1 && prior !== 0.01 && <strong>{percent(prior, 2)}</strong>}
+            <button className="text-link" onClick={() => navigate('review')}>Open prevalence ruler</button>
           </div>
-          {views.slice(1).map(([id]) => <div key={id} hidden={view !== id}>
-            <InstrumentPanel kind={id as Plate} candidate={selected} prior={prior} priorSource={prevalence.source} setPrior={p => setLimit('targetPrevalence', p)}
-              requests={requests} setRequests={setRequests} pocket={pocket} onEvidence={() => setDrawer('evidence')} />
-          </div>)}
-          <div className="point-strip" aria-label="Current evaluated operating point">
-            <div><span>Operating point</span><strong>{selected ? selected.modelName : 'Unavailable'}{selected && <small> / {selected.threshold.toFixed(2)}</small>}</strong></div>
-            <div><span>Verdict</span><strong className="strip-status">{status ? <StatusBadge status={status} /> : 'Unavailable'}</strong></div>
-            <div><span>Expected precision</span><strong data-testid="selected-precision">{percent(values?.precision ?? null)}</strong></div>
-            <div><span>Recall</span><strong>{percent(values?.recall ?? null)}</strong></div>
-            <div><span>False-positive rate</span><strong>{percent(values?.falsePositiveRate ?? null)}</strong></div>
-          </div>
+          <Envelope candidates={candidates} selected={selected} mission={mission} envelope={envelope}
+            select={selectPoint} setLimit={setLimit} zoom={zoom} pocket={pocket} prior={prevalence.value} />
           <details className="candidate-drawer">
             <summary>Evaluated configurations <span>{candidates.length} settings</span></summary>
+            <p className="control-help">Ranking changes which setting NOMOS recommends. Select a setting to review it across all views.</p>
             <div className="data-tools"><label>Rank feasible points <select value={ranking} onChange={event => setRanking(event.target.value as Ranking)}>
               {Object.entries(RANKING).map(([key, title]) => <option key={key} value={key}>{title}</option>)}
             </select></label>
@@ -164,24 +197,42 @@ export function App({ manifest: bundled }: { manifest: Manifest }) {
         <MissionPanel mission={mission} setMission={setMission} envelope={envelope} total={candidates.length} selected={selected} select={selectPoint}
           settings={uncertainty} setSettings={setUncertainty} defaultMission={defaultMission} />
       </div>
-      <footer><span>NOMOS / {imported ? 'IMPORTED DATA' : 'FRAUD DEPLOYMENT'}</span><span>Evaluation {manifest.evaluationRunId}</span></footer>
+      <div hidden={destination !== 'library'}>
+        <header className="view-heading">
+          <div><p className="view-context">{selected ? candidateLabel(selected) : 'No evaluated threshold'}</p>
+            <h1 id="library-title" tabIndex={-1}>Instrument Library</h1><p className="view-intro">Choose an instrument to read the current setting or try practice inputs.</p></div>
+          <button className="button quiet" disabled={!selected} onClick={() => setDrawer('evidence')}>
+            <FileCheck2 size={16} aria-hidden="true" />See the evidence
+          </button>
+        </header>
+        <div className="library-workspace">
+          <nav className="library-nav" aria-label="Instruments">
+            {instruments.map(([id, label, description, Icon]) => <button key={id} aria-pressed={plate === id} onClick={() => setPlate(id)}>
+              <Icon size={19} aria-hidden="true" /><span>{label}<small aria-hidden="true">{description}</small></span>
+            </button>)}
+          </nav>
+          {instruments.map(([id]) => <div className="library-instrument" key={id} hidden={plate !== id}>{renderInstrument(id)}</div>)}
+        </div>
+      </div>
+      <footer><span>NOMOS 3.1 · {imported ? 'Imported evaluation' : 'Synthetic fraud evaluation'}</span><span>{manifest.evaluationRunId}</span><button className="button primary" disabled={!selected} onClick={() => setDrawer('export')}><Download size={17} aria-hidden="true" />Export decision</button></footer>
     </main>
     {selected && drawer === 'evidence' && <Evidence candidate={selected} manifest={manifest} mission={mission} requests={requests} envelope={envelope} close={() => setDrawer(null)} />}
     {selected && drawer === 'export' && <Drawer titleId="export-title" label="Decision export" close={() => setDrawer(null)}>
       <h2 id="export-title">Export {candidateLabel(selected)}</h2>
-      <p className="export-status">{status && <StatusBadge status={status} />}</p>
-      <p>{status === 'robust' ? 'Every limit holds at the worst case of the simultaneous confidence ranges.'
-        : passes ? 'The measured estimates meet every limit, but the evidence does not confirm them. The record says so.'
-          : 'Review only. This point misses or cannot confirm one or more mission constraints.'}</p>
-      <p>The decision includes evaluated rates, source hashes, deployment assumptions, geometric readings, numerical checks and every constraint result.</p>
-      <dl className="provenance">
-        <dt>{prevalence.source === 'target' ? 'Target prevalence' : 'Sample prevalence'}</dt><dd>{percent(prevalence.value, 2)}</dd>
-        <dt>Requests per day</dt><dd>{requests.toLocaleString()}</dd>
-        <dt>Expected precision</dt><dd>{percent(values?.precision ?? null, 2)}</dd>
-      </dl>
+      <p>Download the selected threshold, assumptions, and verdict. Check the summary, then choose a file format.</p>
+      <section className="export-preview" aria-labelledby="export-preview-title">
+        <div className="section-line"><h3 id="export-preview-title">Decision summary</h3>{status && <StatusBadge status={status} />}</div>
+        {status && <p>{explainStatus(status, envelope.checks.get(selected.id) ?? [])}</p>}
+        <dl className="provenance">
+          <dt>{prevalence.source === 'target' ? 'Target prevalence' : 'Sample prevalence'}</dt><dd>{percent(prevalence.value, 2)}</dd>
+          <dt>Requests per day</dt><dd>{requests.toLocaleString()}</dd>
+          <dt>Expected precision</dt><dd>{percent(values?.precision ?? null, 2)}</dd>
+        </dl>
+      </section>
+      <p>Both formats include evaluated rates, source hashes, scenario assumptions, calculations and constraint checks.</p>
       <div className="export-actions">
-        <button className="button primary" onClick={() => void save('json')}><Download size={16} /> Decision JSON</button>
-        <button className="button" onClick={() => void save('yaml')}>Configuration YAML</button>
+        <button className="button primary" onClick={() => void save('json')}><Download size={16} /> Download decision JSON</button>
+        <button className="button" onClick={() => void save('yaml')}>Download configuration YAML</button>
       </div>
       {feedback?.key === decisionKey && <p role={feedback.error ? 'alert' : 'status'}>{feedback.text}</p>}
     </Drawer>}

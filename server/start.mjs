@@ -4,6 +4,23 @@ import { resolve, extname, relative, isAbsolute, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { missionMiddleware } from './mission.mjs';
 
+// --- Logging --------------------------------------------------------------- //
+// Structured one-line JSON emitted to stdout so any log aggregator can parse it.
+export function log(level, event, detail = {}) {
+  process.stdout.write(JSON.stringify({ ts: new Date().toISOString(), level, event, ...detail }) + '\n');
+}
+// Catch-all for bugs that escape every try/catch. We log then exit so the
+// process manager (Docker, systemd, etc.) can restart with a clean state.
+process.on('uncaughtException', err => {
+  log('error', 'uncaught_exception', { message: err.message, stack: err.stack });
+  process.exit(1);
+});
+process.on('unhandledRejection', (reason) => {
+  const message = reason instanceof Error ? reason.message : String(reason);
+  log('error', 'unhandled_rejection', { message });
+  process.exit(1);
+});
+
 const root = fileURLToPath(new URL('../dist/', import.meta.url));
 const envFile = fileURLToPath(new URL('../.env', import.meta.url));
 if (existsSync(envFile)) process.loadEnvFile(envFile);
@@ -32,7 +49,12 @@ const host = process.env.NOMOS_HOST || '127.0.0.1';
 const mission = missionMiddleware({ ...process.env, NOMOS_HOST: host });
 const port = Number(process.env.PORT || 4173);
 
-createServer((request, response) => {
+// Per-socket idle timeout. Prevents stalled clients from holding file streams
+// open indefinitely. The 30 s window is generous enough for all legitimate requests
+// and applies to static files as well as the API endpoint.
+const SOCKET_IDLE_MS = 30_000;
+
+const server = createServer((request, response) => {
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) response.setHeader(name, value);
   void mission(request, response, () => {
     try {
@@ -54,9 +76,30 @@ createServer((request, response) => {
       response.writeHead(400).end('Invalid request');
     }
   });
-}).listen(port, host, () => {
-  console.log('NOMOS running at http://' + host + ':' + port);
-  console.log(mission.config.enabled
-    ? `Model-assisted mission parsing enabled: ${mission.config.perMinute}/min per client, ${mission.config.perDay}/day total.`
-    : `Model-assisted mission parsing disabled (${mission.config.reason}). The offline parser is used.`);
 });
+
+// Apply idle timeout to every new connection.
+server.on('connection', socket => socket.setTimeout(SOCKET_IDLE_MS));
+
+server.listen(port, host, () => {
+  log('info', 'server_started', { host, port });
+  log('info', mission.config.enabled ? 'llm_enabled' : 'llm_disabled', mission.config.enabled
+    ? { perMinute: mission.config.perMinute, perDay: mission.config.perDay }
+    : { reason: mission.config.reason });
+});
+
+// Graceful shutdown: stop accepting connections and let in-flight requests finish.
+function shutdown(signal) {
+  log('info', 'shutdown', { signal });
+  server.close(() => {
+    log('info', 'server_stopped');
+    process.exit(0);
+  });
+  // Hard-kill after 10 s if something stalls.
+  setTimeout(() => {
+    log('warn', 'shutdown_forced');
+    process.exit(1);
+  }, 10_000).unref();
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));

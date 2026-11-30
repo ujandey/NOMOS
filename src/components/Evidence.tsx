@@ -1,7 +1,7 @@
 import type { Candidate, Manifest, Mission } from '../core/contracts';
 import { deploymentReadings, RATE_STABILITY, STEADY_STATE } from '../core/deployment';
 import { candidateLabel, gateValue, percent } from '../core/display';
-import { resolvePrevalence, STATUS_TEXT, type Envelope } from '../core/envelope';
+import { resolvePrevalence, type Envelope } from '../core/envelope';
 import type { Alignment } from '../core/geometry';
 import { Drawer } from './Drawer';
 import { ConfidenceDetails, StatusBadge } from './Confidence';
@@ -46,28 +46,39 @@ export function Evidence({ candidate, manifest, mission, requests, envelope, clo
   const checks = envelope.checks.get(candidate.id) ?? [];
   return <Drawer titleId="evidence-title" label="Decision evidence" close={close}>
     <h2 id="evidence-title">{candidateLabel(candidate)}</h2>
-    <p>Evaluated scores supply the conditional rates. Deployment prevalence and daily volume supply the scenario. Each inverse scale reads the straightedge crossing, then independent arithmetic checks the result.</p>
+    <p>See what the decision is based on. Start with how many fraud and legitimate records were tested, then check the plausible range and any missing measurements.</p>
+    <p className="evidence-scenario">{percent(resolved.value, 2)} {resolved.source === 'target' ? 'target' : 'sample'} fraud rate · {requests.toLocaleString()} requests/day</p>
+    <nav className="evidence-index" aria-label="Evidence sections">
+      <a href="#statistical-evidence">Confidence</a><a href="#calculation-evidence">Calculations</a><a href="#evaluation-provenance">Provenance</a>
+    </nav>
     <section className="proof-section" aria-labelledby="statistical-evidence">
-      <div className="section-line"><h3 id="statistical-evidence">Statistical evidence</h3><StatusBadge status={status} /></div>
-      <p>Point-estimate check: {checks.every(gate => gate.passes) ? 'every limit passes on the measured estimates' : 'one or more limits fail on the measured estimates'}.
-        {' '}Statistical verdict: {STATUS_TEXT[status].toLowerCase()}.</p>
+      <div className="section-line"><h3 id="statistical-evidence" tabIndex={-1}>Statistical evidence</h3><StatusBadge status={status} /></div>
+      <p>Point-estimate check: {checks.every(gate => gate.passes) ? 'every limit passes on the measured estimates' : 'one or more limits are missed or lack an estimate'}.</p>
       <ConfidenceDetails checks={checks} envelope={envelope} candidateId={candidate.id} />
     </section>
-    <div className="evidence-flow">TPR + FPR + prevalence → expected precision → expected F1<br />Daily volume + unit price → daily cost → budget gate</div>
-    <p>The middle axis averages the two outer coordinates. Its half slope reads a sum for log and log-odds scales. The reciprocal plate keeps the full slope and reads an average.</p>
-    <CalculationProof title="Prevalence-adjusted precision" formula="logit(P) = logit(π) + ln(TPR / FPR)" reading={results.precision} />
-    <p>{percent(prior, 2)} {resolved.source === 'target' ? 'target' : 'sample'} prevalence · {percent(candidate.recall, 4)} TPR · {percent(candidate.falsePositiveRate, 4)} FPR. {RATE_STABILITY}</p>
-    <CalculationProof title="Expected F1" formula="1/F₁ = ½ (1/P + 1/R)" reading={results.f1} />
-    <CalculationProof title="Daily inference cost (USD)" formula="log(C) = log(N) + log(c)" reading={results.cost} />
-    <p>{requests.toLocaleString()} requests/day · {candidate.costPer1kUsd === null ? 'Unknown unit price' : '$' + candidate.costPer1kUsd / 1000 + ' per request'} · {candidate.metricProvenance.cost}.</p>
-    <CalculationProof title="Average requests in system" formula="L = λ (requests/s) × W (s)" reading={results.capacity} />
-    <p>{STEADY_STATE} Mean response time is distinct from P95. Maximum sustainable capacity is unknown.</p>
-    <section className="proof-section">
-      <h3>Constraint checks</h3>
-      <ul>{checks.map(check => <li key={check.key}>{check.label} · {gateValue(check.key, check.observed)} {check.passes ? 'meets' : 'misses'} {check.direction === 1 ? 'minimum' : 'maximum'} {gateValue(check.key, check.limit)} on the estimate{check.statistical ? (check.robust ? '; confirmed at the worst case ' : '; not confirmed at the worst case ') + gateValue(check.key, check.pessimistic) : ''}</li>)}</ul>
+    <section className="calculation-evidence" aria-labelledby="calculation-evidence">
+      <h3 id="calculation-evidence" tabIndex={-1}>Calculation checks</h3>
+      <details><summary>How the calculations are checked</summary>
+      <p>Each inverse scale reads the straightedge crossing. Independent arithmetic checks the result.</p>
+      <p>The middle axis averages the two outer coordinates. Its half slope reads a sum for log and log-odds scales. The reciprocal plate keeps the full slope and reads an average.</p>
+      <CalculationProof title="Prevalence-adjusted precision" formula="logit(P) = logit(π) + ln(TPR / FPR)" reading={results.precision} />
+      <p>{percent(prior, 2)} {resolved.source === 'target' ? 'target' : 'sample'} prevalence · {percent(candidate.recall, 4)} TPR · {percent(candidate.falsePositiveRate, 4)} FPR. {RATE_STABILITY}</p>
+      <CalculationProof title="Expected F1" formula="1/F₁ = ½ (1/P + 1/R)" reading={results.f1} />
+      <CalculationProof title="Daily inference cost (USD)" formula="log(C) = log(N) + log(c)" reading={results.cost} />
+      <p>{requests.toLocaleString()} requests/day · {candidate.costPer1kUsd === null ? 'Unknown unit price' : '$' + candidate.costPer1kUsd / 1000 + ' per request'} · {candidate.metricProvenance.cost}.</p>
+      <CalculationProof title="Average requests in system" formula="L = λ (requests/s) × W (s)" reading={results.capacity} />
+      <p>{STEADY_STATE} Mean response time is distinct from P95. Maximum sustainable capacity is unknown.</p>
+      </details>
     </section>
     <section className="proof-section">
-      <h3>Evaluation provenance</h3>
+      <h3>Constraint checks</h3>
+      <ul>{checks.map(check => <li key={check.key}>{check.label} · {check.observed === null
+        ? 'Evidence unavailable'
+        : `${gateValue(check.key, check.observed)} ${check.passes ? 'meets' : 'misses'} ${check.direction === 1 ? 'minimum' : 'maximum'} ${gateValue(check.key, check.limit)} on the estimate.`}
+        {check.statistical && (check.pessimistic === null ? ' Confidence bound unavailable.' : ` ${check.robust ? 'Confirmed' : 'Unconfirmed'} at the worst case of ${gateValue(check.key, check.pessimistic)}.`)}</li>)}</ul>
+    </section>
+    <section className="proof-section">
+      <h3 id="evaluation-provenance" tabIndex={-1}>Evaluation provenance</h3>
       <dl className="provenance">
         <dt>Origin</dt><dd>{manifest.origin === 'browser-import' ? 'Imported in this browser · not uploaded' : 'Bundled synthetic fixture'}</dd>
         {manifest.source && <><dt>Source file</dt><dd>{manifest.source.fileName} · {manifest.source.bytes.toLocaleString()} bytes · label “{manifest.source.columns.label}”, score “{manifest.source.columns.score}”</dd></>}

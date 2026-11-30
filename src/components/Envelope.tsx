@@ -100,6 +100,7 @@ export function Envelope({ candidates, selected, mission, envelope, select, setL
   }
   const stop = () => { drag.current = null; };
   function handle(key: Limit, x: number, y: number, label: string, value: number, rotation = 0) {
+    const letter = { minRecall: 'R', maxFalsePositiveRate: 'F', minPrecision: 'P' }[key];
     return <g className="gate-handle" transform={`translate(${x} ${y}) rotate(${rotation})`} role="slider" tabIndex={0}
       aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Number((value * 100).toFixed(7))}
       aria-valuetext={percent(value)} aria-orientation={key === 'minRecall' ? 'vertical' : 'horizontal'}
@@ -117,7 +118,7 @@ export function Envelope({ candidates, selected, mission, envelope, select, setL
       <title>{label} · {percent(value)}</title>
       <rect x="-18" y="-18" width="36" height="36" fill="transparent" />
       <rect x="-11" y="-8" width="22" height="16" rx="2" className="gate-thumb" />
-      <path d="M-4-3v6m4-6v6m4-6v6" />
+      <text className="gate-letter" transform={`rotate(${-rotation})`} textAnchor="middle" dominantBaseline="central" aria-hidden="true">{letter}</text>
     </g>;
   }
 
@@ -190,11 +191,12 @@ export function Envelope({ candidates, selected, mission, envelope, select, setL
             {envelope.feasibleParetoIds.has(c.id) ? <path className="point-mark" d="M0-6 6 0 0 6-6 0Z" /> : <circle r="4.5" className="point-mark" />}
           </g>;
         })}
-        {handle('minRecall', right - 15, recallLine, 'Recall boundary', mission.minRecall, 90)}
-        {mission.maxFalsePositiveRate !== undefined && handle('maxFalsePositiveRate', fprLine, bottom - 14, 'False-positive boundary', fpr)}
-        {prior > 0 && prior < 1 && handle('minPrecision', precisionHandleX, precisionHandleY, 'Precision boundary', mission.minPrecision)}
+        {handle('minRecall', right - 15, recallLine, 'Minimum recall', mission.minRecall, 90)}
+        {mission.maxFalsePositiveRate !== undefined && handle('maxFalsePositiveRate', fprLine, bottom - 14, 'Maximum false-positive rate', fpr)}
+        {prior > 0 && prior < 1 && handle('minPrecision', precisionHandleX, precisionHandleY, 'Minimum expected precision', mission.minPrecision)}
       </svg>
     </div>
+    <p className="map-hint">Select a point to review its setting, or drag between points. Zoom, ranges and filters only change the map display. Map handles set minimum recall (R), maximum false positives (F) and minimum precision (P). Use the Mission constraints fields for exact values.</p>
     <div className="map-caption">
       <div className="legend">
         <span><i className="legend-area" />Quality limits</span>
@@ -205,8 +207,8 @@ export function Envelope({ candidates, selected, mission, envelope, select, setL
         <span><i className="legend-dot status-unknown" />No evidence</span>
       </div>
       <div className="map-toggles">
-        <label><input type="checkbox" checked={allRanges} onChange={event => setAllRanges(event.target.checked)} /> All ranges</label>
-        <label><input type="checkbox" checked={passingOnly} onChange={event => setPassingOnly(event.target.checked)} /> Passing only</label>
+        <label><input type="checkbox" checked={allRanges} onChange={event => setAllRanges(event.target.checked)} /> Show confidence ranges</label>
+        <label><input type="checkbox" checked={passingOnly} onChange={event => setPassingOnly(event.target.checked)} /> Show passing settings only</label>
       </div>
     </div>
     <p className="map-hint">The box around the selected point shows where its true recall and false-positive rate plausibly lie

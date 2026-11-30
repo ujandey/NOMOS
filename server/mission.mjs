@@ -8,6 +8,12 @@ const output = { type: 'object', properties: { ...properties, unresolved: { type
 const MAX_BODY_BYTES = 8192;
 const PATH = '/api/mission/parse';
 
+// Structured one-line JSON log. The `log` export lets test helpers inspect
+// log output without coupling to console.log.
+export function log(level, event, detail = {}) {
+  process.stdout.write(JSON.stringify({ ts: new Date().toISOString(), level, event, ...detail }) + '\n');
+}
+
 function json(response, status, body, headers = {}) {
   response.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...headers });
   response.end(JSON.stringify(body));
@@ -43,7 +49,11 @@ export function missionConfig(env) {
 export function missionMiddleware(env, { now = Date.now } = {}) {
   const config = missionConfig(env);
   const clients = new Map();
-  let day = { start: now(), count: 0 };
+  // `day.start` is set to midnight-aligned epoch ms so the daily window resets
+  // at a consistent wall-clock boundary rather than drifting from the first
+  // request. We snap forward to the most recent midnight in the `now` clock.
+  const midnight = t => t - (t % 86_400_000);
+  let day = { start: midnight(now()), count: 0 };
   let inFlight = 0;
 
   function clientKey(request) {
@@ -51,10 +61,17 @@ export function missionMiddleware(env, { now = Date.now } = {}) {
     return forwarded || request.socket.remoteAddress || 'unknown';
   }
 
-  /** Sliding one-minute window per client plus a rolling daily budget for the whole server. */
+  /**
+   * Sliding one-minute window per client plus a rolling daily budget for the whole server.
+   * Returns 0 when the request is admitted, or a positive retry-after seconds value.
+   *
+   * Stale-client cleanup now runs every 1,000 unique IPs (down from 10,000) so
+   * the map stays bounded under moderate abuse without expensive iteration on every request.
+   */
   function admit(request) {
     const time = now();
-    if (time - day.start >= 86_400_000) day = { start: time, count: 0 };
+    // Advance day window when wall-clock crosses midnight.
+    if (time >= day.start + 86_400_000) day = { start: midnight(time), count: 0 };
     if (day.count >= config.perDay) return Math.ceil((day.start + 86_400_000 - time) / 1000);
     const key = clientKey(request);
     const recent = (clients.get(key) ?? []).filter(stamp => time - stamp < 60_000);
@@ -65,7 +82,9 @@ export function missionMiddleware(env, { now = Date.now } = {}) {
     recent.push(time);
     clients.set(key, recent);
     day.count++;
-    if (clients.size > 10_000) {
+    // Evict expired per-client windows every 1,000 unique IPs so memory stays
+    // bounded without paying the full scan cost on every single request.
+    if (clients.size > 1_000) {
       for (const [stale, stamps] of clients) if (!stamps.some(stamp => time - stamp < 60_000)) clients.delete(stale);
     }
     return 0;
@@ -120,9 +139,17 @@ export function missionMiddleware(env, { now = Date.now } = {}) {
           ],
         }),
       });
-      if (!provider.ok) throw new Error('Provider failure.');
+      if (!provider.ok) {
+        log('warn', 'provider_error', { status: provider.status });
+        throw new Error('Provider failure.');
+      }
+      // Safe destructuring: guard against missing `choices` or an empty array before
+      // accessing index 0. Either condition is treated as a malformed provider response
+      // and returns 502 to the caller — the surrounding try/catch handles it.
       const result = await provider.json();
-      const raw = JSON.parse(result.choices[0].message.content);
+      const content = result?.choices?.[0]?.message?.content;
+      if (typeof content !== 'string') throw new Error('Provider returned no content.');
+      const raw = JSON.parse(content);
       const { unresolved, ...structured } = z.strictObject({
         ...Object.fromEntries(Object.keys(properties).map(key => [key, z.number().nullable()])),
         unresolved: z.array(z.string().max(300)).max(12),
@@ -130,8 +157,10 @@ export function missionMiddleware(env, { now = Date.now } = {}) {
       if (unresolved.length) return json(response, 422, { error: unresolved.join(' ') });
       const patch = missionPatchSchema.parse(Object.fromEntries(Object.entries(structured).filter(([, value]) => value !== null)));
       if (!Object.keys(patch).length) throw new Error('Empty patch.');
+      log('info', 'parse_ok', { keys: Object.keys(patch) });
       return json(response, 200, { patch });
-    } catch {
+    } catch (err) {
+      log('warn', 'provider_502', { message: err instanceof Error ? err.message : String(err) });
       return json(response, 502, { error: 'Provider did not return valid constraints.' });
     } finally {
       inFlight--;

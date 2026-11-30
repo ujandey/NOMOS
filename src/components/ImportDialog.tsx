@@ -58,15 +58,17 @@ export function ImportDialog({ close, onImport }: { close: () => void; onImport:
 
   return <Drawer titleId="import-title" label="Import evaluation data" close={close}>
     <h2 id="import-title">Import scored evaluation data</h2>
-    <p>Load a CSV with one row per scored record: a ground-truth label (0/1 or true/false) and a predicted fraud probability in [0, 1].
+    <p>Try your own model results. Use one row per record with the actual outcome (1 or true for fraud, 0 or false otherwise) and the model score from 0 to 1.
       Optional columns identify the model (long format, one row per model and record) and the record.</p>
-    <p className="privacy-note"><strong>Local only.</strong> The file is read, validated, hashed and evaluated inside this browser tab. Nothing is uploaded.</p>
-    <label className="file-picker"><FileUp size={16} aria-hidden="true" /> Choose CSV file
+    <p className="privacy-note"><strong>Local evaluation</strong> · Nothing is uploaded.</p>
+    <label className="file-picker"><span><FileUp size={20} aria-hidden="true" /> Choose CSV file</span>
       <input type="file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values" onChange={event => void choose(event.target.files?.[0])} />
     </label>
     {fatal && <p className="field-error" role="alert">{fatal}</p>}
-    {file && inspection && <section className="import-review" aria-label="Column mapping">
+    {file && inspection && <section className="import-review" aria-labelledby="import-mapping-title">
+      <h3 id="import-mapping-title">Review column mapping</h3>
       <p className="import-file">{file.name} · {file.bytes.byteLength.toLocaleString('en-US')} bytes{table ? ` · ${table.rows.length.toLocaleString('en-US')} data rows` : ''}</p>
+      <p>Choose the separator that splits each row into columns, then match the outcome and score. This previews your file. Evaluate and load replaces the current dataset.</p>
       <div className="mapping-grid">
         <label className="mapping-field">Delimiter
           <select value={inspection.delimiter} onChange={event => { setDelimiter(event.target.value as Delimiter); setMapping(null); }}>
@@ -94,7 +96,7 @@ export function ImportDialog({ close, onImport }: { close: () => void; onImport:
         <p>NOMOS evaluates {IMPORT_THRESHOLDS.length} thresholds (0.05 to 0.95) per model with the existing confusion-matrix engine.
           No latency, inference cost, throughput or target prevalence is assumed. Expected precision uses each model&rsquo;s sample prevalence until you set a target.</p>
         <label className="check-line"><input type="checkbox" checked={removeUnsupported} onChange={event => setRemoveUnsupported(event.target.checked)} />
-          Turn off latency, cost and throughput limits. This file has no evidence for them. If you keep them, they are reported as unknown and nothing can pass.</label>
+          Turn off latency, cost and throughput limits. This file has no evidence for them.</label>
       </>}
       <div className="export-actions">
         <button className="button primary" disabled={!ready || busy} onClick={() => void confirm()}>

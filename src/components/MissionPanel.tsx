@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { RotateCcw, X } from 'lucide-react';
-import type { Candidate, Manifest, Mission, UncertaintySettings } from '../core/contracts';
-import { candidateLabel, gateValue, percent } from '../core/display';
+import type { Candidate, Mission, UncertaintySettings } from '../core/contracts';
+import { candidateLabel, gateValue } from '../core/display';
 import { DEPLOYMENT_MISSION, GATES, type Envelope, type Violation } from '../core/envelope';
 import { compileMission, type Proposal } from '../core/mission';
 import { ConfidencePanel } from './Confidence';
@@ -15,6 +15,15 @@ type Props = {
 const example = 'Catch at least 95% of fraud, keep expected precision above 80%, and respond within 100 milliseconds.';
 const REQUIRED = new Set<keyof Mission>(['minPrecision', 'minRecall']);
 export { gateValue };
+const limitHelp = {
+  minPrecision: 'What share of alerts must be real fraud? This moves the pass line while the current estimate stays the same.',
+  minRecall: 'What share of actual fraud cases must this setting catch?',
+  maxFalsePositiveRate: 'What share of legitimate transactions can be flagged by mistake?',
+  maxP95LatencyMs: 'How quickly must at least 95 in 100 requests finish?',
+  maxDailyCostUsd: 'Set the most you can spend per day at the current request volume.',
+  maxCostPer1kUsd: 'Set the most you can spend per thousand requests.',
+  minThroughputRps: 'Set how many requests per second the model must handle.'
+};
 
 function failure(gate: Violation) {
   if (gate.observed === null) return 'Required evidence unavailable';
@@ -22,42 +31,6 @@ function failure(gate: Violation) {
   const gap = Math.abs(gate.margin!) * (gate.unit === '%' ? 100 : 1);
   return (gap < 0.01 ? gap.toPrecision(2) : Number(gap.toFixed(2))) + ' ' +
     (gate.unit === '%' ? 'pp' : gate.unit) + (gate.direction === 1 ? ' below minimum' : ' over maximum');
-}
-
-export function MissionBrief({ manifest, status, precisionEstimate, precisionLower, precisionLimit }: {
-  manifest: Manifest;
-  status: 'robust' | 'estimate-only' | 'uncertain' | 'infeasible' | 'unknown' | null;
-  precisionEstimate: number | null;
-  precisionLower: number | null;
-  precisionLimit: number | null;
-}) {
-  if (manifest.origin === 'browser-import') {
-    const models = new Set(manifest.candidates.map(c => c.modelId)).size;
-    return <section className="mission-brief" aria-labelledby="mission-title">
-      <div className="eyebrow">IMPORTED DATASET / LOCAL ONLY</div>
-      <h2 id="mission-title">Your evaluation data</h2>
-      <p>{manifest.source?.fileName ?? 'Imported file'} · {manifest.sampleCount.toLocaleString('en-US')} scored rows · {models} model{models === 1 ? '' : 's'}.
-        Latency, cost and throughput are unknown. The file stays in this browser tab.</p>
-    </section>;
-  }
-
-  const showVerdict = status === 'estimate-only' && precisionEstimate !== null && precisionLower !== null && precisionLimit !== null;
-
-  return <section className="mission-brief" aria-labelledby="mission-title">
-    <div className="eyebrow">MISSION 001 / FRAUD DETECTION</div>
-    <h2 id="mission-title">The fraud deployment challenge</h2>
-    <p>A bank processes one million transactions a day. Catch at least 95% of fraud, reduce false alarms, and stay within the latency and inference budgets.</p>
-    {showVerdict && (
-      <div className="deployment-verdict" role="status" aria-label="Deployment decision">
-        <span className="verdict-decision">Hold deployment</span>
-        <span className="verdict-reason">
-          Estimated precision {percent(precisionEstimate, 2)} meets the {percent(precisionLimit, 0)} minimum,
-          but the confidence range reaches down to <strong>{percent(precisionLower, 2)}</strong> — below the limit.
-          The evaluation sample cannot rule out a violation.
-        </span>
-      </div>
-    )}
-  </section>;
 }
 
 export function MissionPanel({ mission, setMission, envelope, total, selected, select, settings, setSettings, defaultMission }: Props) {
@@ -109,11 +82,15 @@ export function MissionPanel({ mission, setMission, envelope, total, selected, s
                 title={`Remove ${label.toLowerCase()} limit`} onClick={() => remove(gate.key)}><X size={14} /></button>}</>}
         </div>
       </div>
+      <p className="control-help">{limitHelp[gate.key]}</p>
       {check && !check.passes && <p className="gate-fail"><X size={12} />{failure(check)}</p>}
     </div>;
   }
 
   return <aside className="mission-panel" aria-labelledby="constraints-title">
+    <div className="section-line limits-heading"><h2 id="constraints-title">Mission constraints</h2>
+      <button className="button quiet" onClick={() => setMission({ ...defaultMission })}><RotateCcw size={16} /> Restore default mission</button>
+    </div>
     <div className="mission-status" aria-live="polite">
       <div>
         <strong data-testid="robust-count">{robustCount}<span> / {total}</span></strong>
@@ -121,12 +98,7 @@ export function MissionPanel({ mission, setMission, envelope, total, selected, s
         <span className="estimate-count" data-testid="estimate-count">{estimateCount} pass{estimateCount === 1 ? 'es' : ''} on estimate</span>
       </div>
     </div>
-    {selected && status && <ConfidencePanel status={status} checks={checks} envelope={envelope} candidateId={selected.id}
-      settings={settings} setSettings={setSettings} />}
     <div className="limits">
-      <div className="section-line"><h3 id="constraints-title">Mission constraints</h3>
-        <button className="icon-button" aria-label="Restore default mission" title="Restore default mission" onClick={() => setMission({ ...defaultMission })}><RotateCcw size={16} /></button>
-      </div>
       <div className="limit-head"><span>Selected point</span><span>Required limit</span></div>
       {GATES.filter(g => !['maxCostPer1kUsd', 'minThroughputRps'].includes(g.key)).map(field)}
       <details className="rail-details">
@@ -148,6 +120,7 @@ export function MissionPanel({ mission, setMission, envelope, total, selected, s
         <summary>Mission compiler</summary>
         <form onSubmit={event => { event.preventDefault(); void preview(); }}>
           <label htmlFor="mission-text">Describe your requirements</label>
+          <p className="control-help">Preview the proposed limits first. They take effect when you apply them.</p>
           <textarea id="mission-text" value={text} onChange={event => setText(event.target.value)} maxLength={1000} rows={4} />
           <div className="compiler-actions">
             <button className="button" disabled={pending || !text.trim()}>{pending ? 'Parsing…' : 'Preview changes'}</button>
@@ -159,9 +132,11 @@ export function MissionPanel({ mission, setMission, envelope, total, selected, s
           <strong>{proposal.source === 'llm' ? 'Model-assisted proposal' : 'Offline parser proposal'}</strong>
           {proposal.changes.length ? <ul>{proposal.changes.map(c => <li key={c.key}>{GATES.find(g => g.key === c.key)?.label ?? 'Target prevalence'} · {gateValue(c.key, c.from)} → {gateValue(c.key, c.to)}</li>)}</ul> : <p>These limits already match your mission.</p>}
           {proposal.warnings.map(warning => <p key={warning}>{warning}</p>)}
-          {proposal.changes.length > 0 && <button className="button primary" onClick={() => setMission(proposal.mission)}>Apply mission</button>}
+          {proposal.changes.length > 0 && <button className="button primary" onClick={() => setMission(proposal.mission)}>Apply proposed mission changes</button>}
         </div>}
       </details>
     </div>
+    {selected && status && <ConfidencePanel status={status} checks={checks} envelope={envelope} candidateId={selected.id}
+      settings={settings} setSettings={setSettings} />}
   </aside>;
 }

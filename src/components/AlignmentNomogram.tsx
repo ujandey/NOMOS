@@ -25,6 +25,8 @@ type Props = {
   onGrab: () => void;
   onRelease: () => void;
   title: string;
+  readingLabel: string;
+  inputLabels: [string, string];
   inputMinimums?: [number, number];
   markerY?: [number | null, number | null];
 };
@@ -63,11 +65,12 @@ type Drag = {
 };
 
 export function AlignmentNomogram({ axes, width, scales, inputs, alignment, zeroAtTop, movable, setInput, stepInput, inputMaximums,
-  inputMinimums = [0, 0], markerY, onGrab, onRelease, title }: Props) {
+  inputMinimums = [0, 0], markerY, onGrab, onRelease, title, readingLabel, inputLabels }: Props) {
   const svg = useRef<SVGSVGElement>(null);
   const drag = useRef<Drag | null>(null);
   const [active, setActive] = useState<Side | null>(null);
   const description = useId();
+  const labelWidth = 18 + readingLabel.length * 12;
   useEffect(() => () => {
     const frame = drag.current?.frame;
     if (frame != null) cancelAnimationFrame(frame);
@@ -113,15 +116,24 @@ export function AlignmentNomogram({ axes, width, scales, inputs, alignment, zero
 
   return <svg ref={svg} className="alignment-chart" viewBox={'0 0 ' + width + ' 282'} aria-label={title} aria-describedby={description}>
     <title>{title}</title>
-    <desc id={description}>Read the output where the straightedge crosses the middle scale. Movable outer handles support dragging and arrow keys.</desc>
+    <desc id={description}>Read the output where the straightedge crosses the middle scale.
+      {movable.some(Boolean) && ' Movable outer handles support dragging and arrow keys.'}</desc>
     <ScalePlate axes={axes} scales={scales} />
     {alignment && <g pointerEvents="none" data-testid="straightedge">
       <line className="straightedge-shadow" x1={alignment.left.x} y1={alignment.left.y} x2={alignment.right.x} y2={alignment.right.y} />
       <line className="straightedge" x1={alignment.left.x} y1={alignment.left.y} x2={alignment.right.x} y2={alignment.right.y} />
-      <circle className="crossing-halo" cx={alignment.intersection.x} cy={alignment.intersection.y} r="11" />
-      <circle className="crossing" data-testid="intersection" cx={alignment.intersection.x} cy={alignment.intersection.y} r="5" />
     </g>}
     <ScalePlate axes={axes} scales={scales} labels />
+    {alignment && scales[0].label === 'FRAUD RATE' && <text className="scale-title" x={axes.center} y="274" textAnchor="middle">Read expected precision here</text>}
+    {alignment && <g pointerEvents="none" aria-hidden="true">
+      <circle className="crossing-halo" cx={alignment.intersection.x} cy={alignment.intersection.y} r="11" />
+      <circle className="crossing" data-testid="intersection" cx={alignment.intersection.x} cy={alignment.intersection.y} r="5" />
+      <g className="crossing-label" transform={`translate(${alignment.intersection.x} ${alignment.intersection.y}) ` +
+        (labelWidth > axes.center - axes.left - 24 ? `translate(${-labelWidth / 2} -38)` : `translate(${-labelWidth - 15} -12)`)}>
+        <rect width={labelWidth} height="28" rx="1" />
+        <text x={labelWidth / 2} y="14" dominantBaseline="central" textAnchor="middle">{readingLabel}</text>
+      </g>
+    </g>}
     {([0, 1] as const).map(side => {
       const value = inputs[side];
       const scale = scales[side * 2];
@@ -133,7 +145,7 @@ export function AlignmentNomogram({ axes, width, scales, inputs, alignment, zero
       return <g key={side} className={'marker' + (enabled ? ' draggable' : '')} data-active={active === side || undefined}
         data-testid={side ? 'right-marker' : 'left-marker'}
         role={enabled ? 'slider' : undefined} tabIndex={enabled ? 0 : undefined}
-        aria-label={enabled ? scale.label + ' marker' : undefined} aria-orientation={enabled ? 'vertical' : undefined}
+        aria-label={enabled ? inputLabels[side] + ' marker' : undefined} aria-orientation={enabled ? 'vertical' : undefined}
         aria-valuemin={enabled ? inputMinimums[side] : undefined} aria-valuemax={enabled ? inputMaximums[side] : undefined}
         aria-valuenow={enabled ? value : undefined} aria-valuetext={enabled ? label : undefined}
         onPointerDown={event => {
@@ -161,13 +173,13 @@ export function AlignmentNomogram({ axes, width, scales, inputs, alignment, zero
             setInput(side, Math.min(inputMaximums[side], Math.max(inputMinimums[side], next)));
           }
         }}>
-        <circle cx={x} cy={y} r="26" fill="transparent" />
-        <circle className="marker-guide" cx={x} cy={y} r="15" />
-        <circle className="marker-ring" cx={x} cy={y} r="9" />
-        <path className="marker-grip" d={'M' + (x - 3) + ' ' + (y - 2) + 'h6m-6 4h6'} />
-        <g className="marker-measure" aria-hidden="true" pointerEvents="none">
+        {enabled && <circle cx={x} cy={y} r="26" fill="transparent" />}
+        {enabled && <circle className="marker-guide" cx={x} cy={y} r="15" />}
+        <circle className="marker-ring" cx={x} cy={y} r={enabled ? 9 : 4} />
+        {enabled && <path className="marker-grip" d={`M${x-3} ${y-2}l3 -3 3 3m-6 4l3 3 3 -3`} />}
+        {enabled && <g className="marker-measure" aria-hidden="true" pointerEvents="none">
           <text x={x + (side ? -19 : 19)} y={y - 10} textAnchor={side ? 'end' : 'start'}>{label}</text>
-        </g>
+        </g>}
       </g>;
     })}
   </svg>;

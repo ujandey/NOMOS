@@ -19,11 +19,14 @@ export function Drawer({ titleId, label, close, children }: {
   return <dialog ref={dialog} className="evidence-drawer" aria-labelledby={titleId}
     onCancel={event => { event.preventDefault(); close(); }}
     onClick={event => {
-      if (event.target === event.currentTarget && event.clientX < event.currentTarget.getBoundingClientRect().left) close();
+      if (event.target !== event.currentTarget) return;
+      const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect();
+      if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) close();
     }}>
+    <div className="drawer-head"><span>{label}</span>
+      <button className="icon-button" aria-label={'Close ' + label.toLowerCase()} onClick={close}><X size={20} aria-hidden="true" /></button>
+    </div>
     <div className="drawer-inner">
-      <div className="drawer-head"><span>{label}</span>
-        <button className="icon-button" aria-label={'Close ' + label.toLowerCase()} onClick={close}><X size={20} /></button></div>
       {children}
     </div>
   </dialog>;

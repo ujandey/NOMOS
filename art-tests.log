@@ -1,0 +1,30 @@
+npm notice run nomos@3.1.0 npx
+npm notice run playwright test --update-snapshots
+[WebServer] npm notice run nomos@3.1.0 start
+[WebServer] npm notice run node server/start.mjs
+[WebServer] (node:416) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+Running 14 tests using 1 worker
+
+(node:12524) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok  1 tests\e2e\nomos.spec.ts:42:1 › Review connects threshold, marker, exact fraud rate and statistical verdict (2.7s)
+  ok  2 tests\e2e\nomos.spec.ts:123:1 › offline deployment journey, numerical evidence and reproducible downloads (4.3s)
+  ok  3 tests\e2e\nomos.spec.ts:176:1 › map snaps to evaluated points and constraints respond to mouse and keyboard (4.2s)
+  ok  4 tests\e2e\nomos.spec.ts:217:1 › linked budgets, F1 practice and Little’s Law preserve their input scope (2.1s)
+  ok  5 tests\e2e\nomos.spec.ts:249:1 › compiler previews, rejects unrecognized limits and explains missing throughput (4.6s)
+  ok  6 tests\e2e\nomos.spec.ts:271:1 › mobile touch, geometry and keyboard work at responsive scale (2.2s)
+D:\NOMOS-1\tests\e2e\nomos.spec.ts-snapshots\review-first-run.png is re-generated, writing actual.
+D:\NOMOS-1\tests\e2e\nomos.spec.ts-snapshots\instrument-library.png is re-generated, writing actual.
+D:\NOMOS-1\tests\e2e\nomos.spec.ts-snapshots\log-odds-alignment.png is re-generated, writing actual.
+  ok  7 tests\e2e\nomos.spec.ts:313:1 › Review, Compare and Library snapshots, responsive layout and accessibility (11.9s)
+  ok  8 tests\e2e\nomos.spec.ts:361:3 › handles a fixture with empty evaluations (951ms)
+  ok  9 tests\e2e\nomos.spec.ts:361:3 › handles a fixture with missing evaluations (1.1s)
+  ok 10 tests\e2e\nomos.spec.ts:394:1 › imports a local CSV, never uploads it, and refuses to invent missing evidence (3.2s)
+  ok 11 tests\e2e\nomos.spec.ts:447:1 › kept limits without evidence are unknown, never satisfied (2.0s)
+  ok 12 tests\e2e\nomos.spec.ts:464:1 › import validation explains delimiters, invalid values and one-class files (774ms)
+  ok 13 tests\e2e\nomos.spec.ts:485:1 › audit regressions: request steps, compiler phrasing and seconds (1.1s)
+  ok 14 tests\e2e\nomos.spec.ts:507:1 › production server sends security and caching headers (48ms)
+
+  14 passed (46.5s)

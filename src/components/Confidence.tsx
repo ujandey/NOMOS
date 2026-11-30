@@ -80,6 +80,7 @@ export function ConfidencePanel({ status, checks, envelope, candidateId, setting
     <details className="rail-details confidence-more">
       <summary>Estimate, range and worst case</summary>
       <ConfidenceDetails checks={checks} envelope={envelope} candidateId={candidateId} compact />
+      <p className="control-help">Confidence sets how cautious the range is. Coverage sets whether it must hold for one setting or all of them together. Both can change the verdict.</p>
       <div className="confidence-settings">
         <label>Confidence <select value={settings.confidence}
           onChange={event => setSettings({ ...settings, confidence: Number(event.target.value) as UncertaintySettings['confidence'] })}>

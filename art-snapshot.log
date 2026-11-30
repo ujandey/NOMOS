@@ -1,0 +1,14 @@
+npm notice run nomos@3.1.0 npx
+npm notice run playwright test -g snapshots --update-snapshots
+[WebServer] npm notice run nomos@3.1.0 start
+[WebServer] npm notice run node server/start.mjs
+[WebServer] (node:21496) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+Running 1 test using 1 worker
+
+(node:14616) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok 1 tests\e2e\nomos.spec.ts:313:1 › Review, Compare and Library snapshots, responsive layout and accessibility (17.3s)
+
+  1 passed (24.0s)
