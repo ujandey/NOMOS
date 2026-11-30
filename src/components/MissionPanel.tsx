@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { RotateCcw, X } from 'lucide-react';
 import type { Candidate, Manifest, Mission, UncertaintySettings } from '../core/contracts';
-import { candidateLabel, gateValue } from '../core/display';
+import { candidateLabel, gateValue, percent } from '../core/display';
 import { DEPLOYMENT_MISSION, GATES, type Envelope, type Violation } from '../core/envelope';
 import { compileMission, type Proposal } from '../core/mission';
 import { ConfidencePanel } from './Confidence';
@@ -24,7 +24,13 @@ function failure(gate: Violation) {
     (gate.unit === '%' ? 'pp' : gate.unit) + (gate.direction === 1 ? ' below minimum' : ' over maximum');
 }
 
-export function MissionBrief({ manifest }: { manifest: Manifest }) {
+export function MissionBrief({ manifest, status, precisionEstimate, precisionLower, precisionLimit }: {
+  manifest: Manifest;
+  status: 'robust' | 'estimate-only' | 'uncertain' | 'infeasible' | 'unknown' | null;
+  precisionEstimate: number | null;
+  precisionLower: number | null;
+  precisionLimit: number | null;
+}) {
   if (manifest.origin === 'browser-import') {
     const models = new Set(manifest.candidates.map(c => c.modelId)).size;
     return <section className="mission-brief" aria-labelledby="mission-title">
@@ -34,10 +40,23 @@ export function MissionBrief({ manifest }: { manifest: Manifest }) {
         Latency, cost and throughput are unknown. The file stays in this browser tab.</p>
     </section>;
   }
+
+  const showVerdict = status === 'estimate-only' && precisionEstimate !== null && precisionLower !== null && precisionLimit !== null;
+
   return <section className="mission-brief" aria-labelledby="mission-title">
     <div className="eyebrow">MISSION 001 / FRAUD DETECTION</div>
     <h2 id="mission-title">The fraud deployment challenge</h2>
     <p>A bank processes one million transactions a day. Catch at least 95% of fraud, reduce false alarms, and stay within the latency and inference budgets.</p>
+    {showVerdict && (
+      <div className="deployment-verdict" role="status" aria-label="Deployment decision">
+        <span className="verdict-decision">Hold deployment</span>
+        <span className="verdict-reason">
+          Estimated precision {percent(precisionEstimate, 2)} meets the {percent(precisionLimit, 0)} minimum,
+          but the confidence range reaches down to <strong>{percent(precisionLower, 2)}</strong> — below the limit.
+          The evaluation sample cannot rule out a violation.
+        </span>
+      </div>
+    )}
   </section>;
 }
 

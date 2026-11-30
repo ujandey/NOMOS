@@ -35,7 +35,13 @@ export function App({ manifest: bundled }: { manifest: Manifest }) {
   const [uncertainty, setUncertainty] = useState<UncertaintySettings>(DEFAULT_UNCERTAINTY);
   const [ranking, setRanking] = useState<Ranking>('min_fpr');
   const [requests, setRequests] = useState(DAILY_REQUESTS);
-  const [selectedId, select] = useState<string | null>(() => evaluateEnvelope(candidates, DEPLOYMENT_MISSION, 'min_fpr').recommendedId);
+  // Open on the Balanced / 0.45 candidate: 55.32% estimated precision vs 55% limit, 48.79% lower bound.
+  // This is the canonical "passes on estimate only" example in the demo mission.
+  const DEMO_OPEN_ID = 'balanced-t45';
+  const [selectedId, select] = useState<string | null>(() => {
+    const initial = evaluateEnvelope(candidates, DEPLOYMENT_MISSION, 'min_fpr');
+    return candidates.some(c => c.id === DEMO_OPEN_ID) ? DEMO_OPEN_ID : initial.recommendedId;
+  });
   const [view, setView] = useState<View>('map');
   const [zoom, setZoom] = useState(true);
   const [drawer, setDrawer] = useState<'evidence' | 'export' | 'import' | null>(null);
@@ -98,7 +104,9 @@ export function App({ manifest: bundled }: { manifest: Manifest }) {
         <span className="mobile-meta">{envelope.robustIds.size} robust · {envelope.feasibleIds.size} on estimate / {candidates.length}</span></div>
         <span>{imported ? 'Imported locally' : 'Synthetic evaluation'} · {manifest.sampleCount.toLocaleString('en-US')} records</span></div>
       <div className="workbench">
-        <MissionBrief manifest={manifest} />
+        <MissionBrief manifest={manifest} status={status} precisionEstimate={values?.precision ?? null}
+          precisionLower={selected ? (envelope.checks.get(selected.id)?.find(c => c.key === 'minPrecision')?.pessimistic ?? null) : null}
+          precisionLimit={mission.minPrecision} />
         <section className="instrument" aria-labelledby="instrument-title">
           <nav className="instrument-nav" aria-label="Instruments">
             {views.map(([id, label, Icon]) => <button key={id} aria-pressed={view === id} onClick={() => setView(id)}><Icon size={17} />{label}</button>)}

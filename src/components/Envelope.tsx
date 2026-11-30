@@ -152,6 +152,18 @@ export function Envelope({ candidates, selected, mission, envelope, select, setL
         {selectedBox && <g aria-hidden="true" data-testid="selected-uncertainty">
           <rect className={'uncertainty-box status-' + status(selected!)} x={selectedBox.x1} y={selectedBox.y1}
             width={Math.max(1, selectedBox.x2 - selectedBox.x1)} height={Math.max(1, selectedBox.y2 - selectedBox.y1)} />
+          {/* Highlight the worst-case corner when it crosses the precision boundary */}
+          {status(selected!) === 'estimate-only' && (() => {
+            const worstFpr = selectedBox.worst.fpr, worstTpr = selectedBox.worst.tpr;
+            const limitFpr = precisionX(worstTpr);
+            const breaches = prior > 0 && prior < 1 && mission.minPrecision > 0 && worstFpr > limitFpr;
+            if (!breaches) return null;
+            const wx = selectedBox.x2, wy = selectedBox.y2;
+            return <g className="breach-corner">
+              <rect x={wx - 18} y={wy - 18} width={18} height={18} className="breach-corner-fill" />
+              <path d={`M${wx - 18} ${wy - 18}L${wx} ${wy - 18}L${wx} ${wy}`} className="breach-corner-edge" />
+            </g>;
+          })()}
           <line className="worst-link" x1={projectX(selected!.falsePositiveRate!)} y1={projectY(selected!.recall!)} x2={selectedBox.x2} y2={selectedBox.y2} />
           <path className="worst-mark" d={`M${selectedBox.x2 - 5} ${selectedBox.y2 - 5}l10 10m0-10l-10 10`} />
           <text className="worst-text" x={Math.min(selectedBox.x2 + 8, right - 4)} y={Math.min(selectedBox.y2 + 16, bottom - 4)}
