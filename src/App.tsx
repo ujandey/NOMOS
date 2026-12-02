@@ -173,7 +173,7 @@ export function App({ manifest: bundled }: { manifest: Manifest }) {
             {prevalence.source === 'sample'
               ? <strong data-testid="prevalence-source">Sample {percent(prevalence.value, 2)} · no target set</strong>
               : prior !== 0.1 && prior !== 0.01 && <strong>{percent(prior, 2)}</strong>}
-            <button className="text-link" onClick={() => navigate('review')}>Open prevalence ruler</button>
+            <button className="text-link" onClick={() => navigate('review')}>Open fraud alert nomogram</button>
           </div>
           <Envelope candidates={candidates} selected={selected} mission={mission} envelope={envelope}
             select={selectPoint} setLimit={setLimit} zoom={zoom} pocket={pocket} prior={prevalence.value} />

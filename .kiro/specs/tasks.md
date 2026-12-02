@@ -1,7 +1,7 @@
 # NOMOS 3.1 — tasks
 
 Kiro executed these tasks in order. Each task was verified before the next
-began; the build log in `docs/BUILD_LOG.md` records the outcome of each phase.
+began.
 
 - [x] Scaffold local application and scripts.
 - [x] Implement reciprocal F1 and logarithmic inference cost instruments.

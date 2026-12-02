@@ -109,8 +109,8 @@ export function ReviewView({ candidates, selected, select, mission, setPrior, en
   return <div className="review-workspace" data-testid="review-view">
     <div className="review-setup">
     <header className="view-heading review-heading">
-      <h1 id="review-title" tabIndex={-1}>A paper calculator, brought back to life.</h1>
-      <p className="view-intro">Choose when a fraud model should raise an alert. Change the fraud rate and read the share of alerts that are real fraud where the straightedge crosses the middle scale.</p>
+      <h1 id="review-title" tabIndex={-1}>Would you send these alerts to investigators?</h1>
+      <p className="view-intro">Keep the threshold fixed. If only 1% of transactions are fraud, how many alerts would you trust? Choose 1% fraud and read the middle scale.</p>
       <p className="view-context">{source}</p>
     </header>
     <div className="review-inputs">
@@ -130,7 +130,7 @@ export function ReviewView({ candidates, selected, select, mission, setPrior, en
     <div className="review-readout">
     <section className="review-ruler" aria-labelledby="review-ruler-title">
       <div className="plate-heading">
-        <h2 id="review-ruler-title">Prevalence ruler</h2>
+        <h2 id="review-ruler-title">Fraud alert nomogram</h2>
         <p><MoveVertical size={15} aria-hidden="true" /> Drag the left grip to change fraud rate, or use arrow keys.</p>
       </div>
       {ruler}
@@ -146,8 +146,8 @@ export function ReviewView({ candidates, selected, select, mission, setPrior, en
         {recall !== null && <> About {Math.round(recall * 100)} in 100 actual fraud cases would be caught ({percent(recall, 2)} recall).</>}
       </p>}
       <details className="review-reading-notes">
-        <summary>How the ruler works</summary>
-        <p>Paper calculators called nomograms let people solve equations by lining up marks instead of doing arithmetic. The left scale shows the expected fraud rate. Read expected precision at the middle crossing.
+        <summary>How the nomogram works</summary>
+        <p>On a printed nomogram, a straightedge joins two known values to find a third. The left scale shows the expected fraud rate. Read expected precision at the middle crossing.
           The fraud signal on the right compares how often fraud and legitimate transactions trigger an alert.</p>
         {prevalence.source === 'target' && <p>The estimate assumes the threshold catches fraud and raises false alerts at the same rates as in the evaluation.</p>}
       </details>

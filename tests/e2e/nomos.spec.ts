@@ -43,7 +43,7 @@ test('Review connects threshold, marker, exact fraud rate and statistical verdic
   await page.goto('/');
   const verdict = page.getByRole('region', { name: 'Deployment verdict' });
   const threshold = page.getByRole('combobox', { name: 'Choose a threshold' });
-  const ruler = page.getByRole('region', { name: 'Prevalence ruler' });
+  const ruler = page.getByRole('region', { name: 'Fraud alert nomogram' });
   const preset10 = page.getByRole('button', { name: '10% fraud', exact: true });
   const preset1 = page.getByRole('button', { name: '1% fraud', exact: true });
   await expect(threshold).toHaveValue(point.id);

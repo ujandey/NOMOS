@@ -124,7 +124,11 @@ export function AlignmentNomogram({ axes, width, scales, inputs, alignment, zero
       <line className="straightedge" x1={alignment.left.x} y1={alignment.left.y} x2={alignment.right.x} y2={alignment.right.y} />
     </g>}
     <ScalePlate axes={axes} scales={scales} labels />
-    {alignment && scales[0].label === 'FRAUD RATE' && <text className="scale-title" x={axes.center} y="274" textAnchor="middle">Read expected precision here</text>}
+    {alignment && scales[0].label === 'FRAUD RATE' && <g className="scale-title" textAnchor="middle">
+      <text x={axes.left} y="274">Adjust fraud rate</text>
+      <text x={axes.center} y="274">Read here</text>
+      <text x={axes.right} y="274">Fixed signal</text>
+    </g>}
     {alignment && <g pointerEvents="none" aria-hidden="true">
       <circle className="crossing-halo" cx={alignment.intersection.x} cy={alignment.intersection.y} r="11" />
       <circle className="crossing" data-testid="intersection" cx={alignment.intersection.x} cy={alignment.intersection.y} r="5" />
