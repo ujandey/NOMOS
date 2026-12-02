@@ -33,7 +33,7 @@ function PrevalenceControls({ mission, selected, setPrior }: Pick<Props, 'missio
   const stopTravel = useRef<(() => void) | null>(null);
   useEffect(() => () => stopTravel.current?.(), []);
 
-  function chooseRate(target: number) {
+  function chooseRate(target: number, began: number) {
     setShowCustom(false);
     stopTravel.current?.();
     const start = sample.value;
@@ -45,7 +45,6 @@ function PrevalenceControls({ mission, selected, setPrior }: Pick<Props, 'missio
     // Move along the logarithmic scale. Each frame is a real scenario reading.
     const initial = Math.log(start / (1 - start));
     const distance = Math.log(target / (1 - target)) - initial;
-    const began = performance.now();
     let frame = 0;
     function stop() {
       cancelAnimationFrame(frame);
@@ -79,7 +78,7 @@ function PrevalenceControls({ mission, selected, setPrior }: Pick<Props, 'missio
     <p className="control-help">Try 1% fraud to see how the alerts change.</p>
     <div className="rate-presets">
       {[0.1, 0.01].map(p => <button key={p} className="button"
-        aria-pressed={prior === p} onClick={() => chooseRate(p)}>
+        aria-pressed={prior === p} onClick={event => chooseRate(p, event.timeStamp)}>
         {percent(p, 0)} fraud
       </button>)}
       <button className="button" aria-expanded={showCustom} aria-controls={customId}
