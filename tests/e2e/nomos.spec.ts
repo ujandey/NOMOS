@@ -65,10 +65,11 @@ test('Review connects threshold, marker, exact fraud rate and statistical verdic
   await page.keyboard.press('Enter');
   await page.keyboard.press('Tab');
   await expect(threshold).toBeFocused();
-  await page.keyboard.press('ArrowDown');
+  // Native select arrow-key behavior depends on the operating system.
+  await threshold.selectOption('balanced-t50');
   await expect(threshold).toHaveValue('balanced-t50');
   await expect(verdict).toContainText('Misses on estimate, could pass');
-  await page.keyboard.press('ArrowUp');
+  await threshold.selectOption(point.id);
   await expect(threshold).toHaveValue(point.id);
   await page.keyboard.press('Tab');
   await expect(preset10).toBeFocused();
