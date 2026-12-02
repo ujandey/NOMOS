@@ -29,6 +29,7 @@ function PrevalenceControls({ mission, selected, setPrior }: Pick<Props, 'missio
   const labelId = useId();
   const sample = resolvePrevalence(mission, selected);
 
+  const [isTraveling, setIsTraveling] = useState(false);
   const stopTravel = useRef<(() => void) | null>(null);
   useEffect(() => () => stopTravel.current?.(), []);
 
@@ -37,6 +38,7 @@ function PrevalenceControls({ mission, selected, setPrior }: Pick<Props, 'missio
     stopTravel.current?.();
     const start = sample.value;
     if (!start || start >= 1 || start === target || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setIsTraveling(false);
       setPrior(target);
       return;
     }
@@ -54,6 +56,7 @@ function PrevalenceControls({ mission, selected, setPrior }: Pick<Props, 'missio
     }
     function finish() {
       stop();
+      setIsTraveling(false);
       setPrior(target);
     }
     function advance(now: number) {
@@ -63,6 +66,7 @@ function PrevalenceControls({ mission, selected, setPrior }: Pick<Props, 'missio
       setPrior(1 / (1 + Math.exp(-initial - distance * eased)));
       frame = requestAnimationFrame(advance);
     }
+    setIsTraveling(true);
     stopTravel.current = stop;
     window.addEventListener('pointerdown', finish, true);
     window.addEventListener('keydown', finish, true);
@@ -84,7 +88,7 @@ function PrevalenceControls({ mission, selected, setPrior }: Pick<Props, 'missio
     {sample.source === 'sample' && <p className="sample-basis" data-testid="review-sample">
       Evaluation sample: {sample.value === null ? 'unavailable' : shareFormat.format(sample.value)}. Choose a share to set a deployment target.
     </p>}
-    {prior !== undefined && prior !== 0.1 && prior !== 0.01 && !showCustom && !stopTravel.current &&
+    {prior !== undefined && prior !== 0.1 && prior !== 0.01 && !showCustom && !isTraveling &&
       <p className="sample-basis">Custom deployment share: {shareFormat.format(prior)}</p>}
     <div id={customId} hidden={!showCustom}>
       {showCustom && <NumberField label="Custom expected fraud share" value={prior === undefined ? null : Number((prior * 100).toPrecision(12))}
